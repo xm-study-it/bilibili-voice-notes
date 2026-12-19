@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>口述标注 · 设置</title>
+<style>
+  body { font: 14px -apple-system, "PingFang SC", sans-serif; max-width: 560px; margin: 48px auto; color: #222; line-height: 1.7; }
+  h2 { margin-bottom: 4px; } .hint { color: #888; font-size: 13px; }
+  label { display: block; margin-top: 16px; font-weight: 600; }
+  textarea { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #ddd; border-radius: 8px; margin-top: 4px; resize: vertical; }
+  input, select { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #ddd; border-radius: 8px; margin-top: 4px; }
+  .row { display: flex; gap: 8px; margin-top: 20px; }
+  button { font: inherit; padding: 8px 18px; border: 0; border-radius: 8px; background: #00a1d6; color: #fff; cursor: pointer; }
+  button.sec { background: #f1f2f3; color: #222; }
+  #msg, #ex-msg { margin-top: 14px; white-space: pre-wrap; }
+  .adv { margin-top: 24px; } summary { cursor: pointer; color: #555; }
+  label.chk { font-weight: 400; display: flex; gap: 8px; align-items: center; } label.chk input { width: auto; margin: 0; }
+</style></head>
+<body>
+  <div class="hint" style="float:right"><a id="welcome" href="welcome.html" target="_blank">打开首次使用引导</a></div>
+  <h2>口述标注 · 生成卡片设置</h2>
+  <div class="hint">口述结束后，插件用你自己的模型 API Key 生成学习卡片。Key 只存在这个浏览器里，只发给下面填的接口地址。</div>
+
+  <label>API Key</label>
+  <input id="apiKey" type="password" placeholder="sk-…（DeepSeek 在 platform.deepseek.com 的 API keys 页面创建）" autocomplete="off">
+
+  <details class="adv">
+    <summary>换模型 / 高级设置</summary>
+    <label>接口地址（OpenAI 兼容）</label>
+    <input id="baseUrl" placeholder="https://api.deepseek.com">
+    <label>模型</label>
+    <input id="model" placeholder="deepseek-flash">
+    <label>生成方式</label>
+    <select id="mode">
+      <option value="direct">插件直接调用模型（推荐）</option>
+      <option value="local">发给本机卡片后台（要先在终端启动 card-agent）</option>
+    </select>
+  </details>
+
+  <div class="row"><button id="save">保存</button><button id="test" class="sec">保存并测试</button></div>
+  <div id="msg"></div>
+
+  <h2 style="margin-top:40px">我的提示词</h2>
+  <div class="hint">写给生成卡片的 AI 的话，比如“比喻多用做饭和打游戏”“英文术语保留原文再给中文”“我数学基础弱，公式要讲每个符号”。会加在内置规则后面；和内置的卡片格式、字数上限冲突时按内置的来。</div>
+  <label>所有课程</label>
+  <textarea id="up-global" rows="5" maxlength="2000" placeholder="（可以不填）"></textarea>
+  <label>只对某门课（加在上面那段后面）</label>
+  <select id="up-course"><option value="">（还没有课程，先去B站口述一条）</option></select>
+  <textarea id="up-text" rows="4" maxlength="2000" placeholder="比如：这门课老师板书多，看不懂的地方多取画面核对" disabled></textarea>
+  <div class="row"><button id="up-save" class="sec">保存提示词</button></div>
+  <div id="up-msg" class="hint"></div>
+
+  <h3 style="margin-top:28px">提示词试跑（新旧对比）</h3>
+  <div class="hint">用你的 Key 拿 3 条固定样例（计组问为什么、编译原理说错了、概率随口一问），分别按上一版和现在的提示词各生成一张卡片，并排对比。会带上你上面写的提示词。不动你的标注和知识表；一共 6 张卡片，约 0.05 元。</div>
+  <div class="row"><button id="trial-run" class="sec">开始试跑</button><button id="trial-dl" class="sec" hidden>下载对比报告（.md）</button></div>
+  <div id="trial-msg" class="hint"></div>
+  <pre id="trial-out" style="white-space:pre-wrap;font:13px/1.6 -apple-system,'PingFang SC',sans-serif;background:#fafafa;border:1px solid #eee;border-radius:8px;padding:12px" hidden></pre>
+
+  <h2 style="margin-top:40px">口述</h2>
+  <label>停顿多少秒算说完（豆包这么久没出新字就自动保存）</label>
+  <input id="idleSec" type="number" min="1.5" max="10" step="0.5" placeholder="3.5">
+  <label class="chk"><input id="catchUp" type="checkbox"> 说完后倒回开口那一刻，1.5 倍速补听到说完的地方，再恢复原速</label>
+  <div id="triggerRow" hidden><label>口述键（和豆包的语音键保持一致）</label>
+    <select id="triggerKey"><option value="altRight">右 Alt（豆包 Windows 版默认：按住说话，或按一次 右 Alt+空格）</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
+  <label class="chk"><input id="debugKeys" type="checkbox"> 调试：在页面控制台记录收到的按键（排查<span data-key>右 Option</span>没反应时用）</label>
+  <div id="msg2" class="hint"></div>
+
+  <h2 style="margin-top:40px">使用统计</h2>
+  <div class="hint">误开几次、出了多少卡、有没有回头看、删了哪些。只存在这个浏览器里，不上传。 <a href="stats.html" target="_blank" id="stats-link">打开使用统计</a></div>
+  <h2 style="margin-top:40px" id="export">导出与备份</h2>
+  <div class="hint">把全部课程导出到你电脑上的一个文件夹：每门课一个文件夹，可以直接用 Claude Code / OpenCode 打开当学习项目，一个视频一个会话。
+    以后在侧栏点“导出”就增量更新：只写有变化的文件，你或 Agent 改过的不覆盖（新版本存成旁边的 .new 文件），从不删除文件。</div>
+  <div class="row"><button id="ex-pick">选择导出文件夹…</button><button id="ex-sync" class="sec" disabled>更新导出文件夹</button></div>
+  <div class="hint" id="ex-folder">还没选文件夹</div>
+  <details class="adv" id="subj-box"><summary>课程归到哪个学科</summary>
+    <div class="hint">不同 UP 主讲的同一门课（比如两个人的计算机网络）会进同一个学科文件夹。新课程第一次导出时由模型自动归类，不对就在这里改；改了以后新导出的放到新学科文件夹，原来导出的文件不会被删。</div>
+    <div id="subj-list" class="hint">还没有课程</div><datalist id="subj-names"></datalist>
+  </details>
+  <div class="row"><button id="ex-zip" class="sec">下载 zip（同样的结构）</button><button id="ex-anki" class="sec">Anki 卡片</button></div>
+  <div class="hint">Anki：在 Anki 里“文件 → 导入”选导出的 .txt，正面是问题、背面是答案，牌组按课程分好；再导入会更新同一张卡。</div>
+  <div class="row"><button id="ex-backup" class="sec">完整备份（JSON）</button><button id="ex-restore" class="sec">从备份恢复…</button>
+    <input id="ex-file" type="file" accept=".json,application/json" hidden></div>
+  <div class="hint">备份包含全部标注、截图、录音、字幕和知识表，不含 API Key。恢复时本机已有的不动，只补上没有的。</div>
+  <div id="ex-msg"></div>
+  <script src="db.js"></script>
+  <script src="export.js"></script>
+  <script src="exportui.js"></script>
+  <script src="keyname.js"></script>
+  <script src="agent.js"></script>
+  <script src="prompt-trial.js"></script>
+  <script src="options.js"></script>
+</body></html>

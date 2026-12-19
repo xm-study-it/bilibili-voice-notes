@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>口述标注 · 使用统计</title>
+<style>
+  body { font: 14px -apple-system, "PingFang SC", sans-serif; max-width: 760px; margin: 40px auto; color: #222; line-height: 1.7; padding: 0 16px; }
+  h2 { margin: 0 0 2px; } h3 { margin: 28px 0 6px; font-size: 15px; }
+  .hint { color: #888; font-size: 13px; }
+  .bar { display: flex; gap: 6px; margin: 16px 0 8px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 5px 12px; cursor: pointer; background: #f1f2f3; color: inherit; }
+  button.on { background: #00a1d6; color: #fff; }
+  .sp { flex: 1; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { color: #888; font-weight: 400; font-size: 13px; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.kv td:first-child { width: 28%; } table.kv td.n { width: 90px; }
+  .sub { color: #888; font-size: 13px; }
+  .empty { color: #888; }
+  details { margin-top: 20px; } summary { cursor: pointer; color: #555; }
+  pre { font-size: 12px; background: #f6f7f8; padding: 8px; border-radius: 6px; overflow: auto; max-height: 320px; }
+</style></head>
+<body>
+  <h2>使用统计</h2>
+  <div class="hint">只记在这个浏览器里，不上传。用来判断这个插件到底有没有用：误开多不多、卡片有没有回头看、哪些卡被删了。</div>
+  <div class="bar">
+    <button data-r="today">今天</button>
+    <button data-r="7d" class="on">最近 7 天</button>
+    <button data-r="all">全部</button>
+    <span class="sp"></span>
+    <button id="export">导出 JSON</button>
+    <button id="clear">清空统计</button>
+  </div>
+  <div id="out"></div>
+  <script src="stats.js"></script>
+  <script src="keyname.js"></script>
+  <script src="stats-page.js"></script>
+</body></html>

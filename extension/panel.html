@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  body { font: 13px -apple-system, "PingFang SC", sans-serif; margin: 0; color: #222; }
+  header { position: sticky; top: 0; background: #fff; padding: 10px 12px 8px; border-bottom: 1px solid #eee; }
+  .title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: #888; font-size: 12px; margin-top: 2px; }
+  .bar { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; background: #f1f2f3; color: inherit; }
+  button:hover { background: #e3e5e7; }
+  #back { background: #00a1d6; color: #fff; display: none; }
+  #rec.on { background: #f25d8e; color: #fff; }
+  #close { margin-left: auto; }
+  main { padding: 10px 12px; }
+  .card { background: #f6f7f8; border-radius: 8px; padding: 8px; margin-bottom: 10px; }
+  .head { display: flex; align-items: center; gap: 6px; }
+  .card.hl { box-shadow: 0 0 0 2px #1e9bff; transition: box-shadow .3s; }
+  .from { font-size: 11px; color: #999; border: 1px solid #ddd; border-radius: 3px; padding: 0 4px; }
+  .t { font-weight: 600; cursor: pointer; color: #00a1d6; }
+  .meta { color: #888; font-size: 12px; margin-top: 2px; }
+  .del { margin-left: auto; padding: 2px 8px; font-size: 12px; color: #999; background: transparent; }
+  img { width: 100%; border-radius: 4px; margin-top: 6px; display: block; cursor: pointer; }
+  audio { width: 100%; margin-top: 6px; height: 32px; }
+  details { margin-top: 6px; } summary { cursor: pointer; color: #555; }
+  .line { padding: 1px 0; color: #777; } .line.in { color: #222; font-weight: 500; }
+  .line b { color: #00a1d6; font-weight: 400; margin-right: 4px; cursor: pointer; }
+  .empty { color: #888; line-height: 1.7; }
+  #live { margin: 10px 12px 0; padding: 8px 10px; border-radius: 8px; background: #fff0f5; border: 1px solid #f9c0d4; }
+  .live-h { color: #f25d8e; font-size: 12px; margin-bottom: 4px; }
+  #live-text { font-size: 14px; line-height: 1.6; min-height: 1.6em; }
+  #live-text i { color: #999; font-style: normal; }
+  textarea { width: 100%; box-sizing: border-box; margin-top: 6px; font: 14px/1.6 inherit; font-family: inherit;
+    border: 1px solid #e3e5e7; border-radius: 6px; padding: 6px 8px; resize: vertical; min-height: 3.4em; background: #fff; }
+  textarea:focus { outline: none; border-color: #00a1d6; }
+  select { font: inherit; border: 0; border-radius: 6px; padding: 5px 6px; background: #f1f2f3; }
+  #live-input { background: #fff; min-height: 4.5em; }
+  .ai { margin-top: 8px; padding: 8px 10px; background: #fff; border-radius: 6px; border-left: 3px solid #00a1d6; line-height: 1.6; }
+  .ai.wait, .wait { color: #888; } .ai.err { border-left-color: #f25d8e; color: #c0396b; }
+  .ai-t { font-weight: 600; font-size: 14px; } .ai-q { color: #666; margin-top: 2px; } .ai-a { margin-top: 4px; }
+  .ai ul { margin: 4px 0; padding-left: 18px; } .ai-s { margin-top: 4px; color: #444; } .ai-s b { color: #222; }
+  .ai-f { text-align: right; } .ai-f button, .ai .retry { font-size: 12px; padding: 2px 8px; }
+  .link { color: #00a1d6; cursor: pointer; margin-right: 2px; }
+  .tjump { color: #00a1d6; cursor: pointer; }
+  .more { margin-top: 4px; } .more > summary { color: #00a1d6; font-size: 12px; }
+  .ex { white-space: pre-wrap; background: #f6f7f8; border-radius: 4px; padding: 4px 6px; margin-top: 2px; }
+  .ans { margin-top: 2px; } .ans summary { color: #00a1d6; font-size: 12px; }
+  #ex-msg { padding: 6px 0 0; color: #666; font-size: 12px; } #ex-msg:empty { display: none; }
+  header { cursor: move; user-select: none; } header button { cursor: pointer; } header select { cursor: auto; }
+  #grip { position: fixed; left: 0; bottom: 0; width: 16px; height: 16px; cursor: nesw-resize; z-index: 1000;
+    background: linear-gradient(45deg, transparent 50%, #c9ccd0 50%, #c9ccd0 60%, transparent 60%, transparent 72%, #c9ccd0 72%, #c9ccd0 82%, transparent 82%); transform: scaleX(-1); }
+  #reset[hidden] { display: none; }
+  .saved { color: #00a1d6; font-size: 12px; margin-left: 6px; }
+  .g-again { background: #fde8ef; color: #c0396b; } .g-hard { background: #fff4e0; color: #9a6a00; } .g-good { background: #e3f6ec; color: #18794e; }
+  .tabs { display: flex; gap: 14px; margin-top: 8px; }
+  .tabs button { background: none; padding: 2px 0; border-radius: 0; color: #888; border-bottom: 2px solid transparent; }
+  .tabs button.on { color: #00a1d6; border-bottom-color: #00a1d6; }
+  .tabs button:hover { background: none; color: #00a1d6; }
+  #course-pick { max-width: 100%; margin-bottom: 8px; }
+  .kprog { background: #f6f7f8; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
+  .kprog-v { float: right; color: #999; font-size: 12px; }
+  .kbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #e3e5e7; margin-top: 6px; }
+  .kbar i { display: block; }
+  .klegend { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; color: #666; font-size: 12px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 3px; vertical-align: 0; }
+  .lv0 { background: #c9ccd0; } .lv1 { background: #f5a623; } .lv2 { background: #00a1d6; } .lv3 { background: #2fb36b; } .lv4 { background: #7b5cd6; }
+  .ksec { margin-bottom: 8px; } .ksec > summary { font-weight: 600; padding: 4px 0; }
+  .kn { padding: 6px 0 6px 2px; border-bottom: 1px solid #f1f2f3; }
+  .kn-h { display: flex; align-items: center; gap: 6px; } .kn-n { font-weight: 500; }
+  .lv { margin-left: auto; color: #fff; font-size: 11px; border-radius: 3px; padding: 0 5px; white-space: nowrap; }
+  .kn-c { color: #555; margin-top: 2px; line-height: 1.5; } .kev { color: #888; font-size: 12px; margin-top: 2px; }
+  .kn-s { margin-top: 3px; display: flex; flex-wrap: wrap; gap: 4px; }
+  .src { font-size: 12px; color: #00a1d6; background: #eef8fc; border-radius: 4px; padding: 1px 6px; cursor: pointer; }
+  .src:hover { background: #dff1fa; } .src.gone { color: #aaa; background: #f4f4f4; cursor: default; text-decoration: line-through; }
+</style></head>
+<body>
+  <header>
+    <div class="title" id="title">口述标注</div>
+    <div class="sub" id="subtitle">字幕：读取中…</div>
+    <div class="bar">
+      <button id="back"></button>
+      <button id="rec" hidden>⏹ 结束口述</button>
+      <button id="export" title="把全部课程更新到导出文件夹（Agent 项目）；第一次会让你在设置页选文件夹">导出</button>
+      <button id="gear" title="设置 API Key">⚙</button>
+      <button id="stats" title="使用统计（只存在本机）">统计</button>
+      <select id="stt" title="口述怎么转文字">
+        <option value="ime">转文字：用输入法（豆包等）</option>
+        <option value="chrome">转文字：Chrome 识别</option>
+      </select>
+      <button id="reset" hidden title="侧栏回到默认位置和大小">复位</button>
+      <button id="close">✕</button>
+    </div>
+    <div class="tabs"><button id="tab-video" class="on">本节标注</button><button id="tab-course">课程知识表</button></div>
+    <div id="ex-msg"></div>
+  </header>
+  </div>
+  <div id="live" hidden><div class="live-h" id="live-h">🎙 正在听你说…</div><div id="live-text"></div>
+    <textarea id="live-input" hidden placeholder="用豆包等输入法的语音输入说话，字会出现在这里"></textarea></div>
+  <main id="list"></main>
+  <main id="course" hidden><select id="course-pick" hidden></select><div id="course-body"></div></main>
+  <div id="grip" title="拖这里改大小"></div>
+  <script src="db.js"></script>
+  <script src="agent.js"></script>
+  <script src="course.js"></script>
+  <script src="export.js"></script>
+  <script src="exportui.js"></script>
+  <script src="keyname.js"></script>
+  <script src="panel.js"></script>
+</body></html>

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>口述标注 · 首次使用</title>
+<style>
+  body { font: 15px -apple-system, "PingFang SC", sans-serif; max-width: 600px; margin: 48px auto; color: #222; line-height: 1.7; }
+  h1 { font-size: 22px; margin-bottom: 4px; } .hint { color: #888; font-size: 13px; }
+  .step { border: 1px solid #e3e5e7; border-radius: 12px; padding: 14px 18px; margin-top: 18px; }
+  .step h2 { font-size: 16px; margin: 0; display: flex; gap: 10px; align-items: center; }
+  .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ccc; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; color: #fff; flex: none; }
+  .step.ok { border-color: #8fd19e; background: #f6fff8; }
+  .step.ok .tick { background: #2fb350; border-color: #2fb350; }
+  .step.ok .tick::after { content: "✓"; }
+  .help { color: #555; font-size: 13px; margin: 6px 0 8px 32px; }
+  .body { margin-left: 32px; }
+  textarea, input { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #ddd; border-radius: 8px; }
+  textarea { height: 56px; resize: none; }
+  button { font: inherit; padding: 7px 16px; border: 0; border-radius: 8px; background: #00a1d6; color: #fff; cursor: pointer; }
+  button.sec { background: #f1f2f3; color: #222; }
+  .row { display: flex; gap: 8px; margin-top: 8px; } .row input { flex: 1; }
+  .st { font-size: 13px; margin-top: 6px; min-height: 1.4em; }
+  .skip { font-size: 12px; color: #999; cursor: pointer; text-decoration: underline; background: none; padding: 0; margin-left: 6px; }
+  #done { display: none; margin-top: 24px; padding: 14px 18px; border-radius: 12px; background: #eaf7ff; }
+  #done.on { display: block; }
+  a { color: #00a1d6; }
+</style></head>
+<body>
+  <h1>口述标注 · 首次使用检查</h1>
+  <div class="hint">三步检查，每一步通过会自动打勾。以后可以在插件设置里重新打开这页。</div>
+
+  <div class="step" id="s-ime">
+    <h2><span class="tick"></span>1. 豆包输入法能把话打进网页</h2>
+    <div class="help">还没装：在 <a href="https://www.doubao.com" target="_blank" rel="noopener">豆包官网</a> 下载“豆包输入法”（Mac 也可以在 App Store 搜）。Mac 装好后在“系统设置 → 键盘 → 输入法”里加上它；Windows 装好后在任务栏右下角把输入法切到豆包。</div>
+    <div class="body">
+      <textarea id="imeBox" placeholder="点这里，用豆包说一句话（比如“你好”），看到汉字出现就算通过"></textarea>
+      <div class="st" id="imeSt"></div>
+    </div>
+  </div>
+
+  <div class="step" id="s-alt">
+    <h2><span class="tick"></span><span>2. 网页能收到<span data-key>右 Option</span>键</span></h2>
+    <div class="help">在B站视频页按一下<b><span data-key>右 Option</span></b> 就开始口述（视频放慢、调低音量），和豆包的语音键是同一个。现在在这页上按一下<span data-key>右 Option</span>试试。</div>
+    <div class="help" id="winHelp" hidden>Windows 版豆包默认<b>按住右 Alt 说话、松开结束</b>（也可以按一次 右 Alt+空格 开始，再按一次结束），两种插件都认。如果你在豆包设置里把语音键改成了“左 Ctrl+Win”，这里也改成一样的：
+      <select id="trigger"><option value="altRight">右 Alt（豆包默认）</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
+    <div class="body"><div class="st" id="altSt">等你按<span data-key>右 Option</span>…</div></div>
+  </div>
+
+  <div class="step" id="s-key">
+    <h2><span class="tick"></span>3. 填 DeepSeek API Key</h2>
+    <div class="help">口述后用它生成学习卡片。到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com 的 API keys 页</a> 登录、点“创建 API key”，复制 sk- 开头的那串，并在“充值”页充一点钱（几块钱够用很久）。Key 只存在这个浏览器里。</div>
+    <div class="body">
+      <div class="row"><input id="key" type="password" placeholder="sk-…" autocomplete="off"><button id="check">验证并保存</button></div>
+      <div class="st" id="keySt"></div>
+    </div>
+  </div>
+
+  <div id="done">✅ 都准备好了。打开一个B站视频课，按<span data-key>右 Option</span>说话试试。第一次口述时浏览器可能会问麦克风权限，点允许。</div>
+  <script src="keyname.js"></script>
+  <script src="welcome.js"></script>
+</body></html>

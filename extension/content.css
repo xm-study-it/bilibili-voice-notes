@@ -1,0 +1,57 @@
+/* 页面上只有两样东西：右上角的小面板（#va-mini）和点“看详情”打开的右侧列表（#va-panel）。
+   豆包用的输入框（#va-ime）完全看不见。
+   都用 all: initial 先清掉B站页面的样式，再按 id 写自己的，免得被页面的通用类名撑大（以前的提示条就是这样变成半屏大黑框的）。 */
+#va-panel {
+  position: fixed; top: 64px; right: 12px; width: 360px; height: calc(100vh - 88px);
+  z-index: 2147483646; border: 0; border-radius: 12px; background: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+}
+#va-ime {
+  all: initial; position: fixed !important; top: 72px; right: 24px; width: 1px !important; height: 1px !important;
+  overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; z-index: 2147483645;
+}
+#va-ime textarea {
+  all: initial; display: block; width: 1px; height: 1px; padding: 0; border: 0; margin: 0; resize: none;
+  color: transparent; caret-color: transparent; background: transparent; font-size: 1px; overflow: hidden;
+}
+#va-mini {
+  all: initial; position: fixed; top: 72px; right: 16px; z-index: 2147483646;
+  box-sizing: border-box; width: 240px; max-height: 96px; overflow: hidden;
+  display: block; padding: 7px 10px 8px; border-radius: 10px;
+  background: rgba(255, 255, 255, .96); box-shadow: 0 2px 12px rgba(0, 0, 0, .18);
+  font: 12px/1.45 -apple-system, "PingFang SC", sans-serif; color: #333;
+}
+:fullscreen #va-mini, #va-mini:fullscreen { top: 16px; }
+#va-mini > div {
+  all: unset; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#va-mini-s::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px;
+  vertical-align: 1px; background: #aaa;
+}
+#va-mini[data-state="ready"] #va-mini-s::before { background: #1e9bff; }
+#va-mini[data-state="rec"] #va-mini-s { color: #e0245e; cursor: pointer; }
+#va-mini[data-state="rec"] #va-mini-s::before { background: #ff3b30; }
+#va-mini[data-state="busy"] #va-mini-s::before { background: #f5a623; }
+#va-mini[data-state="bad"] #va-mini-s { color: #e0245e; }
+#va-mini[data-state="bad"] #va-mini-s::before { background: #e0245e; }
+#va-mini-c { color: #666; margin-top: 2px; }
+#va-mini-b {
+  all: unset; display: inline-block; margin-top: 5px; padding: 2px 10px; border-radius: 6px; cursor: pointer;
+  background: #00a1d6; color: #fff; font: 12px/1.6 -apple-system, "PingFang SC", sans-serif;
+}
+#va-mini-b:hover { background: #0090c0; }
+/* 可拖动、可拉伸：右下角三道斜线是拉伸角；挪过/拉过才出现“复位” */
+#va-mini { cursor: move; user-select: none; }
+#va-mini-s { cursor: inherit; }
+#va-mini-r {
+  all: unset; display: none; margin: 5px 0 0 6px; padding: 2px 8px; border-radius: 6px; cursor: pointer;
+  background: #f1f2f3; color: #555; font: 12px/1.6 -apple-system, "PingFang SC", sans-serif;
+}
+#va-mini-r:hover { background: #e3e5e7; }
+#va-mini[data-custom] #va-mini-r { display: inline-block; }
+#va-mini-g {
+  all: unset; position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, #c9ccd0 50%, #c9ccd0 60%, transparent 60%, transparent 72%, #c9ccd0 72%, #c9ccd0 82%, transparent 82%);
+}
+#va-mini[data-sized] #va-mini-c { white-space: normal; }
