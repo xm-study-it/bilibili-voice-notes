@@ -7,6 +7,14 @@
     const p = n => String(n).padStart(2, "0"); return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`; };
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const toSec = v => { const ps = String(v || "").split(":").map(Number); return ps.some(isNaN) ? 0 : ps.reduce((a, b) => a * 60 + b, 0); };
+  function coursePageUrl(course, video) {
+    const sid = /^season_(\d+)$/.exec(String(course?.id || ""))?.[1];
+    const mid = /^\d+$/.test(String(course?.mid || "")) ? String(course.mid) : null;
+    if (sid && mid) return { url: `https://space.bilibili.com/${mid}/lists/${sid}?type=season`, label: "打开课程合集 ↗" };
+    const bv = /^BV\w+$/.test(video?.bvid || "") ? video.bvid : null;
+    if (bv) return { url: `https://www.bilibili.com/video/${bv}`, label: "打开课程视频 ↗" };
+    return null;
+  }
 
   // 一条出处 → 能点的东西：对应的视频、时间、卡片标题。标注删了就只剩文字
   function resolveSource(src, annById) {
@@ -81,7 +89,7 @@
       sec("misconception", "易错点", v.misconceptions, true) + sec("formula", "公式", v.formulas, false);
   }
 
-  const api = { buildCourseView, viewHTML, LEVELS };
+  const api = { buildCourseView, viewHTML, coursePageUrl, LEVELS };
   root.CourseView = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : globalThis);

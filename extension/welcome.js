@@ -4,6 +4,13 @@ const HAN = /[\u3400-\u9fff]/;
 const LLM_DEFAULTS = { mode: "direct", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
 let state = {};
 
+$("go-bili").onclick = () => { location.href = "https://www.bilibili.com/"; };
+$("close-page").onclick = async () => {
+  const tab = await chrome.tabs.getCurrent();
+  if (tab?.id != null) await chrome.tabs.remove(tab.id);
+  else window.close();
+};
+
 async function mark(step, ok = true) {
   state[step] = ok;
   $("s-" + step).classList.toggle("ok", ok);
@@ -14,18 +21,32 @@ async function mark(step, ok = true) {
   $("done").classList.toggle("on", !!(next.ime && next.alt && next.key));
 }
 
-// ---------- 1. 豆包上屏：框里出现汉字（粘贴的不算） ----------
+async function chooseSpeechMode(mode) {
+  const cur = (await chrome.storage.local.get("settings")).settings || {};
+  await chrome.storage.local.set({ settings: { ...cur, stt: mode } });
+}
+// ---------- 1. 输入法上屏，或选择 Chrome 识别 ----------
+$("useChrome").onclick = async () => {
+  await chooseSpeechMode("chrome");
+  $("imeSt").textContent = "✅ 已选择 Chrome 识别。请在视频页首次使用时允许麦克风，并确认能出字。";
+  await mark("ime");
+};
+$("useTyping").onclick = async () => {
+  await chooseSpeechMode("type");
+  $("imeSt").textContent = "✅ 已选择打字标注。按口述键即可打开输入框。";
+  await mark("ime");
+};
 let pasted = false;
 $("imeBox").addEventListener("paste", () => { pasted = true; });
 $("imeBox").addEventListener("input", e => {
   const v = $("imeBox").value;
-  if (e.inputType === "insertFromPaste" || pasted) { pasted = false; $("imeSt").textContent = "粘贴的不算，用豆包说一句。"; return; }
+  if (e.inputType === "insertFromPaste" || pasted) { pasted = false; $("imeSt").textContent = "粘贴的不算，请用语音输入说一句。"; return; }
   if (e.isComposing) { $("imeSt").textContent = "正在出字…"; return; }
-  if (HAN.test(v)) { $("imeSt").textContent = "✅ 收到了：" + v.slice(-20); mark("ime"); }
-  else if (v.trim()) $("imeSt").textContent = "收到的不是汉字，切到豆包输入法再说一句。";
+  if (HAN.test(v)) { $("imeSt").textContent = "✅ 收到了：" + v.slice(-20); chooseSpeechMode("ime"); mark("ime"); }
+  else if (v.trim()) $("imeSt").textContent = "收到的不是汉字，请用语音输入说一句。";
 });
 $("imeBox").addEventListener("compositionend", e => {
-  if (HAN.test(e.data || "")) { $("imeSt").textContent = "✅ 收到了：" + e.data.slice(-20); mark("ime"); }
+  if (HAN.test(e.data || "")) { $("imeSt").textContent = "✅ 收到了：" + e.data.slice(-20); chooseSpeechMode("ime"); mark("ime"); }
 });
 
 // ---------- 2. 口述键：Mac 右 Option，Windows 右 Alt（AltGr 也是 AltRight），或 Windows 豆包可选的左 Ctrl+Win ----------

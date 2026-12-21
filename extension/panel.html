@@ -46,8 +46,6 @@
   .ans { margin-top: 2px; } .ans summary { color: #00a1d6; font-size: 12px; }
   #ex-msg { padding: 6px 0 0; color: #666; font-size: 12px; } #ex-msg:empty { display: none; }
   header { cursor: move; user-select: none; } header button { cursor: pointer; } header select { cursor: auto; }
-  #grip { position: fixed; left: 0; bottom: 0; width: 16px; height: 16px; cursor: nesw-resize; z-index: 1000;
-    background: linear-gradient(45deg, transparent 50%, #c9ccd0 50%, #c9ccd0 60%, transparent 60%, transparent 72%, #c9ccd0 72%, #c9ccd0 82%, transparent 82%); transform: scaleX(-1); }
   #reset[hidden] { display: none; }
   .saved { color: #00a1d6; font-size: 12px; margin-left: 6px; }
   .g-again { background: #fde8ef; color: #c0396b; } .g-hard { background: #fff4e0; color: #9a6a00; } .g-good { background: #e3f6ec; color: #18794e; }
@@ -56,6 +54,9 @@
   .tabs button.on { color: #00a1d6; border-bottom-color: #00a1d6; }
   .tabs button:hover { background: none; color: #00a1d6; }
   #course-pick { max-width: 100%; margin-bottom: 8px; }
+  #course-link { color: #00a1d6; font-size: 13px; text-decoration: none; }
+  #course-link:hover { text-decoration: underline; }
+  #course-link-row { margin-bottom: 8px; }
   .kprog { background: #f6f7f8; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
   .kprog-v { float: right; color: #999; font-size: 12px; }
   .kbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #e3e5e7; margin-top: 6px; }
@@ -85,6 +86,7 @@
       <select id="stt" title="口述怎么转文字">
         <option value="ime">转文字：用输入法（豆包等）</option>
         <option value="chrome">转文字：Chrome 识别</option>
+        <option value="type">手动打字标注</option>
       </select>
       <button id="reset" hidden title="侧栏回到默认位置和大小">复位</button>
       <button id="close" title="收起到小面板" aria-label="收起到小面板">✕</button>
@@ -96,8 +98,7 @@
   <div id="live" hidden><div class="live-h" id="live-h">🎙 正在听你说…</div><div id="live-text"></div>
     <textarea id="live-input" hidden placeholder="用豆包等输入法的语音输入说话，字会出现在这里"></textarea></div>
   <main id="list"></main>
-  <main id="course" hidden><select id="course-pick" hidden></select><div id="course-body"></div></main>
-  <div id="grip" title="拖这里改大小"></div>
+  <main id="course" hidden><select id="course-pick" hidden></select><div id="course-link-row" hidden><a id="course-link" target="_blank" rel="noopener noreferrer"></a></div><div id="course-body"></div></main>
   <script src="db.js"></script>
   <script src="agent.js"></script>
   <script src="course.js"></script>

@@ -3,9 +3,79 @@
    都用 all: initial 先清掉B站页面的样式，再按 id 写自己的，免得被页面的通用类名撑大（以前的提示条就是这样变成半屏大黑框的）。 */
 #va-panel {
   position: fixed; top: 64px; right: 12px; width: 360px; height: calc(100vh - 88px);
+  min-width: min(320px, calc(100vw - 8px)); min-height: min(300px, calc(100vh - 8px));
   z-index: 2147483646; border: 0; border-radius: 12px; background: #fff;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
 }
+/* 宽屏时给视频和详情各留一栏。关闭详情后恢复网站原有样式。 */
+html.va-wide-dock #mirror-vdcon {
+  display: block !important; box-sizing: border-box !important;
+  width: calc(100% - var(--va-dock-width) - 24px) !important;
+  max-width: none !important; margin-left: 0 !important; margin-right: auto !important;
+  padding: 0 0 0 12px !important; justify-content: flex-start !important;
+}
+html.va-wide-dock #mirror-vdcon > .left-container {
+  width: 100% !important; max-width: none !important; min-width: 0 !important;
+  margin-left: 0 !important; margin-right: 0 !important;
+}
+html.va-wide-dock #mirror-vdcon > .right-container,
+html.va-wide-dock #mirror-vdcon > .right-container-v1 { display: none !important; }
+html.va-wide-dock #mirror-vdcon .left-container .player-wrap,
+html.va-wide-dock #mirror-vdcon #bilibili-player {
+  width: 100% !important; max-width: none !important; min-width: 0 !important;
+  margin-left: 0 !important; margin-right: 0 !important;
+}
+html.va-wide-dock #mirror-vdcon #bilibili-player {
+  height: auto !important; aspect-ratio: 16 / 9;
+}
+/* B站宽屏播放器下方还包含弹幕栏，按视频画面比例另留弹幕栏高度。 */
+html.va-wide-dock #mirror-vdcon #playerWrap {
+  container-type: inline-size; height: auto !important; min-height: 0 !important;
+}
+@supports (width: 100cqw) {
+  html.va-wide-dock #mirror-vdcon #bilibili-player {
+    aspect-ratio: auto; height: calc(100cqw * 9 / 16 + 46px) !important;
+  }
+}
+html.va-wide-dock #playerWrap:has(#bilibili-player .bpx-player-container) #bilibili-player-placeholder {
+  visibility: hidden !important;
+}
+html.va-wide-dock #mirror-vdcon #bilibili-player .bpx-player-container {
+  width: 100% !important; height: 100% !important;
+}
+html.va-wide-dock #va-panel {
+  top: 64px !important; right: 12px !important; width: var(--va-dock-width) !important;
+  height: calc(100vh - 76px) !important; border-radius: 12px;
+}
+html.va-wide-dock #va-panel-resize > div { display: none; }
+html.va-wide-dock #va-panel-resize > [data-dir="w"] {
+  display: block; left: 0; top: 0; bottom: 0; width: 10px; cursor: ew-resize;
+}
+#va-panel-resize {
+  all: initial; position: fixed; display: block; pointer-events: none;
+  z-index: 2147483647; box-sizing: border-box;
+}
+#va-panel-resize > div {
+  all: initial; position: absolute; display: block; pointer-events: auto;
+  touch-action: none; box-sizing: border-box;
+}
+#va-panel-resize > div:hover { background: rgba(0, 161, 214, .15); }
+#va-panel-resize > [data-dir="n"], #va-panel-resize > [data-dir="s"] {
+  left: 14px; right: 14px; height: 7px; cursor: ns-resize;
+}
+#va-panel-resize > [data-dir="n"] { top: 0; }
+#va-panel-resize > [data-dir="s"] { bottom: 0; }
+#va-panel-resize > [data-dir="w"], #va-panel-resize > [data-dir="e"] {
+  top: 14px; bottom: 14px; width: 7px; cursor: ew-resize;
+}
+#va-panel-resize > [data-dir="w"] { left: 0; }
+#va-panel-resize > [data-dir="e"] { right: 0; }
+#va-panel-resize > [data-dir="nw"], #va-panel-resize > [data-dir="ne"],
+#va-panel-resize > [data-dir="sw"], #va-panel-resize > [data-dir="se"] { width: 14px; height: 14px; }
+#va-panel-resize > [data-dir="nw"] { top: 0; left: 0; cursor: nwse-resize; }
+#va-panel-resize > [data-dir="ne"] { top: 0; right: 0; cursor: nesw-resize; }
+#va-panel-resize > [data-dir="sw"] { bottom: 0; left: 0; cursor: nesw-resize; }
+#va-panel-resize > [data-dir="se"] { bottom: 0; right: 0; cursor: nwse-resize; }
 #va-ime {
   all: initial; position: fixed !important; top: 72px; right: 24px; width: 1px !important; height: 1px !important;
   overflow: hidden !important; opacity: 0 !important; pointer-events: none !important; z-index: 2147483645;
@@ -41,6 +111,10 @@
   background: #00a1d6; color: #fff; font: 12px/1.6 -apple-system, "PingFang SC", sans-serif;
 }
 #va-mini-b:hover { background: #0090c0; }
+#va-mini-type:not([hidden]) {
+  all: unset; display: inline-block; margin: 5px 0 0 6px; padding: 2px 8px; border-radius: 6px;
+  cursor: pointer; background: #f1f2f3; color: #555; font: 12px/1.6 -apple-system, "PingFang SC", sans-serif;
+}
 /* 可拖动、可拉伸：右下角三道斜线是拉伸角；挪过/拉过才出现“复位” */
 #va-mini { cursor: move; user-select: none; }
 #va-mini-s { cursor: inherit; }
@@ -55,3 +129,23 @@
   background: linear-gradient(135deg, transparent 50%, #c9ccd0 50%, #c9ccd0 60%, transparent 60%, transparent 72%, #c9ccd0 72%, #c9ccd0 82%, transparent 82%);
 }
 #va-mini[data-sized] #va-mini-c { white-space: normal; }
+#va-typing {
+  all: initial; position: fixed; top: 72px; right: 16px; z-index: 2147483647;
+  display: block; box-sizing: border-box; width: min(360px, calc(100vw - 32px));
+  padding: 14px; border-radius: 12px; background: #fff; color: #222;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25);
+  font: 14px/1.5 -apple-system, "PingFang SC", sans-serif;
+}
+#va-typing .va-typing-title { font-weight: 600; margin-bottom: 8px; }
+#va-typing textarea {
+  all: initial; display: block; box-sizing: border-box; width: 100%; min-height: 100px;
+  padding: 8px; border: 1px solid #b7c5cd; border-radius: 6px; resize: vertical;
+  color: #222; background: #fff; font: 14px/1.5 -apple-system, "PingFang SC", sans-serif;
+}
+#va-typing .va-typing-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#va-typing .va-typing-actions span { flex: 1; color: #777; font-size: 12px; }
+#va-typing button {
+  all: initial; cursor: pointer; padding: 5px 12px; border-radius: 6px;
+  background: #f1f2f3; color: #222; font: 14px/1.5 -apple-system, "PingFang SC", sans-serif;
+}
+#va-typing button.save { background: #00a1d6; color: #fff; }

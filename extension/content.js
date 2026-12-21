@@ -11,17 +11,22 @@
   const GEN = Math.random().toString(36).slice(2);
   const takeover = !!document.documentElement.dataset.vaGen; // 插件刷新后被重新注入：页面上还有旧版本留下的东西
   document.documentElement.dataset.vaGen = GEN;
-  if (takeover) document.querySelectorAll("#va-ime, #va-panel, #va-toast, #va-mini").forEach(el => el.remove());
+  if (takeover) document.querySelectorAll("#va-ime, #va-panel, #va-toast, #va-mini, #va-typing, #va-panel-resize").forEach(el => el.remove());
 
   let recording = null;   // { id, start, rate, volume, frame, micOk }
+  let typing = null;      // 手动输入标注时的视频与编辑框
   let returnPoint = null; // 跳到标注前看到的位置（秒）
   let meta = null;        // 当前视频的信息：{ key, bvid, cid, p, title, duration }
   let metaKey = null;
   let subtitleJob = null; // Promise<{status, lan, lines}>
-  let panel = null, panelReady = false;
+  let panel = null, panelReady = false, panelHandles = null, panelResize = null;
+  let dockActive = false, dockResizeFrame = 0;
+  let wasWideDock = false, autoWidePanel = false;
+  document.documentElement.classList.remove("va-wide-dock");
+  document.documentElement.style.removeProperty("--va-dock-width");
   // 小面板 / 侧栏的位置和大小（见下面“可拖动、可拉伸”一节）；放在最前面，免得启动时还没声明就被用到
   const LAYOUT_KEY = "layout";
-  const LIM = { mini: { minW: 160, maxW: 640, minH: 40, maxH: 600 }, panel: { minW: 280, maxW: 1000, minH: 200, maxH: 5000 } };
+  const LIM = { mini: { minW: 160, maxW: 640, minH: 40, maxH: 600 }, panel: { minW: 320, maxW: 1000, minH: 300, maxH: 5000 } };
   let layout = {}, justDragged = false, drag = null;
 
   // ---------- 工具 ----------
@@ -73,7 +78,8 @@
           // 哪门课：优先用B站合集，其次多 P 视频本身就是一门课
           const season = j.data.ugc_season;
           m.course = season
-            ? { id: "season_" + season.id, title: season.title, source: "bilibili-season" }
+            ? { id: "season_" + season.id, title: season.title, source: "bilibili-season",
+                mid: season.mid || j.data.owner?.mid || null }
             : { id: k.bvid, title: j.data.title, source: j.data.pages.length > 1 ? "bilibili-multipart" : "bilibili-video" };
           // UP 主和分区：导出时按学科归并课程要用（不同 UP 主讲的同一门课进同一个文件夹）
           m.course.uploader = j.data.owner?.name || null;
@@ -248,6 +254,7 @@
   function orphaned() {
     if (gone) return;
     gone = true;
+    if (typing) closeTyping(false);
     const r = recording;
     recording = null;
     clearTimeout(idleTimer);
@@ -264,6 +271,8 @@
     }
     imeBox?.remove(); imeBox = imeTa = null;
     panel?.remove(); panel = null;
+    panelHandles?.remove(); panelHandles = null;
+    clearDockLayout();
     if (document.documentElement.dataset.vaGen !== GEN) { mini?.remove(); return; } // 新脚本已经接手
     if (mini) mini.querySelector("#va-mini-b").style.display = "none";
     toast("插件刚更新过，请刷新这个页面（" + (IS_MAC ? "⌘+R" : "Ctrl+R") + "）再用" + (r ? "。刚才那条口述已暂存，刷新后自动补存" : ""), 6000);
@@ -272,10 +281,11 @@
 
   // 页面上的按键：右 Option 跟着豆包开始/结束；Esc 结束口述
   window.addEventListener("keydown", e => {
+    if (typing) return; // 编辑文字时不转发给播放器
     onKey("down", e.key, e.repeat, e.code, e.ctrlKey, e.metaKey);
     if (e.key === "Escape" && recording) { e.stopPropagation(); stopRecord(); }
   }, true);
-  window.addEventListener("keyup", e => onKey("up", e.key, false, e.code, e.ctrlKey, e.metaKey), true);
+  window.addEventListener("keyup", e => { if (!typing) onKey("up", e.key, false, e.code, e.ctrlKey, e.metaKey); }, true);
 
   // ---------- 设置 ----------
   let stt = "ime"; // 默认用豆包等输入法转文字；"chrome" = Chrome 自带识别
@@ -431,11 +441,22 @@
       mini = document.createElement("div");
       mini.id = "va-mini";
       mini.innerHTML = '<div id="va-mini-s"></div><div id="va-mini-c"></div><button id="va-mini-b" type="button">看详情</button>' +
+        '<button id="va-mini-type" type="button" hidden>改为打字</button>' +
         '<button id="va-mini-r" type="button" title="回到默认位置和大小">复位</button><i id="va-mini-g" title="拖这里改大小"></i>';
       const b = mini.querySelector("#va-mini-b");
       b.addEventListener("mousedown", e => e.preventDefault()); // 不让按钮抢走光标
       b.addEventListener("click", e => { e.stopPropagation(); openDetails(); });
-      mini.querySelector("#va-mini-s").addEventListener("click", () => { if (recording) stopRecord(); });
+      mini.querySelector("#va-mini-type").addEventListener("click", async e => {
+        e.stopPropagation();
+        if (!recording || stt !== "ime" || imeTa?.value.trim()) return;
+        const r = recording;
+        await cancelRecord("已切换到打字");
+        openTyping(r);
+      });
+      mini.querySelector("#va-mini-s").addEventListener("click", () => {
+        if (recording) stopRecord();
+        else if (stt === "type") toggleRecord();
+      });
       const r = mini.querySelector("#va-mini-r");
       r.addEventListener("click", e => { e.stopPropagation(); resetLayout("mini"); });
       // 按住小面板拖 = 挪位置，拖右下角 = 改大小。mousedown 一律 preventDefault：不让光标离开隐形的豆包输入框
@@ -468,6 +489,7 @@
     } else if (miniMsg) { st = miniMsg; cls = "msg"; }
     else if (bad.length) { st = `${bad.length} 条没出卡${bad.some(a => a.status === "nokey") ? "（没填 API Key）" : ""}`; cls = "bad"; }
     else if (busy) { st = `正在生成 ${busy} 张卡…`; cls = "busy"; }
+    else if (stt === "type") { st = "待命 · 点" + keyLabel() + " 打字标注"; cls = "ready"; }
     else if (ready) { st = "待命 · 点" + keyLabel() + " 说话"; cls = "ready"; }
     else { st = "光标不在视频页 · 点一下视频"; cls = "idle"; }
     const last = done[done.length - 1];
@@ -477,6 +499,7 @@
       show: panelOpen || !video() ? "none" : "", cls, st, c, cShow: c ? "" : "none",
       b: list.length ? `看详情（${list.length}）` : "看详情",
     };
+    mini.querySelector("#va-mini-type").hidden = !(recording && stt === "ime" && !imeTa?.value.trim());
     const was = miniShown;
     if (was.el === mini && Object.keys(want).every(k => want[k] === was[k])) return;
     if (was.el !== mini) miniShown = {};
@@ -493,11 +516,118 @@
   // 位置按“离右边多远 + 离顶多远”存，窗口变小时夹回屏幕里（只是显示时夹，不改存的值）
   chrome.storage.local.get(LAYOUT_KEY).then(r => { layout = r[LAYOUT_KEY] || {}; applyLayout(); }).catch(() => {});
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === "local" && ch[LAYOUT_KEY] && !drag) { layout = ch[LAYOUT_KEY].newValue || {}; applyLayout(); }
+    if (area === "local" && ch[LAYOUT_KEY] && !drag && !panelResize) { layout = ch[LAYOUT_KEY].newValue || {}; applyLayout(); }
   });
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function fitPanelRect(rect, vw, vh) {
+    const lim = LIM.panel, maxW = Math.max(1, Math.min(lim.maxW, vw - 8)), maxH = Math.max(1, Math.min(lim.maxH, vh - 8));
+    const w = clamp(rect.w, Math.min(lim.minW, maxW), maxW);
+    const h = rect.h ? clamp(rect.h, Math.min(lim.minH, maxH), maxH) : null;
+    return { w, h, r: clamp(rect.r, 0, Math.max(0, vw - w)), t: clamp(rect.t, 0, Math.max(0, vh - (h || lim.minH))) };
+  }
+  function resizePanelRect(base, dir, dx, dy, vw, vh) {
+    const minW = Math.min(LIM.panel.minW, vw), minH = Math.min(LIM.panel.minH, vh);
+    let left = vw - base.r - base.w, right = vw - base.r, top = base.t, bottom = base.t + base.h;
+    if (dir.includes("w")) left = clamp(left + dx, Math.max(0, right - LIM.panel.maxW), right - minW);
+    if (dir.includes("e")) right = clamp(right + dx, left + minW, Math.min(vw, left + LIM.panel.maxW));
+    if (dir.includes("n")) top = clamp(top + dy, Math.max(0, bottom - LIM.panel.maxH), bottom - minH);
+    if (dir.includes("s")) bottom = clamp(bottom + dy, top + minH, Math.min(vh, top + LIM.panel.maxH));
+    return { r: vw - right, t: top, w: right - left, h: bottom - top };
+  }
+  function wideDockAvailable() {
+    return !document.fullscreenElement && (document.documentElement.clientWidth || innerWidth) >= 760
+      && !!document.querySelector('#mirror-vdcon .bpx-player-container[data-screen="wide"], #bilibili-player[data-screen="wide"]')
+      && !!document.querySelector("#mirror-vdcon .left-container");
+  }
+  function dockWidth(value, vw) {
+    const max = Math.max(320, Math.min(LIM.panel.maxW, vw - 416));
+    return clamp(Number(value) || 360, 320, max);
+  }
+  function notifyPlayerResize() {
+    if (dockResizeFrame) return;
+    dockResizeFrame = requestAnimationFrame(() => {
+      dockResizeFrame = 0;
+      window.dispatchEvent(new Event("resize"));
+    });
+  }
+  function clearDockLayout() {
+    if (!dockActive) return;
+    dockActive = false;
+    document.documentElement.classList.remove("va-wide-dock");
+    document.documentElement.style.removeProperty("--va-dock-width");
+    notifyPlayerResize();
+  }
+  function syncDockLayout() {
+    const visible = panel && panel.style.display !== "none";
+    if (!visible || !wideDockAvailable()) { clearDockLayout(); return; }
+    const root = document.documentElement, vw = root.clientWidth || innerWidth;
+    const width = dockWidth(layout.dockWidth, vw) + "px";
+    if (!dockActive || root.style.getPropertyValue("--va-dock-width") !== width) {
+      dockActive = true;
+      root.style.setProperty("--va-dock-width", width);
+      root.classList.add("va-wide-dock");
+      notifyPlayerResize();
+    }
+  }
+  function syncPanelHandles() {
+    if (!panel || panel.style.display === "none") {
+      if (panelHandles) panelHandles.style.display = "none";
+      return;
+    }
+    if (!panelHandles) {
+      panelHandles = document.createElement("div");
+      panelHandles.id = "va-panel-resize";
+      for (const dir of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
+        const handle = document.createElement("div");
+        handle.dataset.dir = dir;
+        handle.title = "拖动调整详情窗口大小";
+        handle.addEventListener("pointerdown", e => beginPanelResize(e, dir));
+        panelHandles.appendChild(handle);
+      }
+      host().appendChild(panelHandles);
+    }
+    if (panelHandles.parentNode !== host()) host().appendChild(panelHandles);
+    const r = panel.getBoundingClientRect();
+    Object.assign(panelHandles.style, { display: "", left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+  }
+  function beginPanelResize(e, dir) {
+    if (e.button !== 0 || !panel || panelResize) return;
+    e.preventDefault(); e.stopPropagation();
+    if (drag) endDrag();
+    const r = panel.getBoundingClientRect(), vw = document.documentElement.clientWidth || innerWidth;
+    const base = { r: vw - r.right, t: r.top, w: r.width, h: r.height };
+    const handle = e.currentTarget, x = e.clientX, y = e.clientY;
+    panelResize = { handle, pointerId: e.pointerId };
+    handle.setPointerCapture(e.pointerId);
+    const move = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (dockActive) {
+        layout.dockWidth = dockWidth(base.w - (ev.clientX - x), document.documentElement.clientWidth || innerWidth);
+        syncDockLayout();
+        syncPanelHandles();
+        return;
+      }
+      layout.panel = resizePanelRect(base, dir, ev.clientX - x, ev.clientY - y,
+        document.documentElement.clientWidth || innerWidth, innerHeight);
+      applyLayout();
+    };
+    const end = ev => {
+      if (ev.pointerId !== e.pointerId) return;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", end);
+      handle.removeEventListener("pointercancel", end);
+      handle.removeEventListener("lostpointercapture", end);
+      panelResize = null;
+      if (layout.panel || dockActive) saveLayout();
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", end);
+    handle.addEventListener("pointercancel", end);
+    handle.addEventListener("lostpointercapture", end);
+  }
   const elOf = which => which === "mini" ? mini : panel;
   function applyLayout() {
+    syncDockLayout();
     for (const which of ["mini", "panel"]) {
       const el = elOf(which), L = layout[which];
       if (!el) continue;
@@ -507,16 +637,18 @@
         continue;
       }
       const lim = LIM[which], vw = document.documentElement.clientWidth || innerWidth, vh = innerHeight;
-      const w = clamp(L.w, lim.minW, Math.max(lim.minW, Math.min(lim.maxW, vw - 8)));
-      const h = L.h ? clamp(L.h, lim.minH, Math.max(lim.minH, Math.min(lim.maxH, vh - 8))) : null;
+      const R = which === "panel" ? fitPanelRect(L, vw, vh) : L;
+      const w = which === "panel" ? R.w : clamp(L.w, lim.minW, Math.max(lim.minW, Math.min(lim.maxW, vw - 8)));
+      const h = which === "panel" ? R.h : L.h ? clamp(L.h, lim.minH, Math.max(lim.minH, Math.min(lim.maxH, vh - 8))) : null;
       el.style.width = w + "px";
-      el.style.right = clamp(L.r, 0, Math.max(0, vw - w)) + "px";
-      el.style.top = clamp(L.t, 0, Math.max(0, vh - (h || 40))) + "px";
+      el.style.right = clamp(R.r, 0, Math.max(0, vw - w)) + "px";
+      el.style.top = clamp(R.t, 0, Math.max(0, vh - (h || 40))) + "px";
       if (h) { el.style.height = h + "px"; el.style.maxHeight = "none"; el.dataset.sized = "1"; }
       else { el.style.removeProperty("height"); el.style.removeProperty("max-height"); delete el.dataset.sized; }
       el.dataset.custom = "1";
     }
     if (panel && panelReady) pushState({ custom: !!layout.panel });
+    syncPanelHandles();
   }
   function saveLayout() { chrome.storage.local.set({ [LAYOUT_KEY]: layout }).catch(() => {}); }
   function resetLayout(which) { delete layout[which]; applyLayout(); saveLayout(); paintMini(); if (which === "panel") setTimeout(standby, 0); }
@@ -545,8 +677,14 @@
     const b = drag.base, L = { ...b };
     if (drag.mode === "move") { L.r = b.r - dx; L.t = b.t + dy; L.h = drag.which === "panel" ? b.h : drag.h0 || null; } // 侧栏挪动时定住高度，整块留在屏幕里
     else if (drag.which === "mini") { L.w = b.w + dx; L.r = b.r - dx; L.h = b.h + dy; } // 小面板：右下角，左上角不动
-    else { L.w = b.w - dx; L.h = b.h + dy; }                                         // 侧栏：左下角，右上角不动
-    layout[drag.which] = L;
+    else {
+      const vw = document.documentElement.clientWidth || innerWidth, vh = innerHeight, lim = LIM.panel;
+      const maxW = Math.max(1, Math.min(lim.maxW, vw - b.r)), maxH = Math.max(1, Math.min(lim.maxH, vh - b.t));
+      L.w = clamp(b.w - dx, Math.min(lim.minW, maxW), maxW);
+      L.h = clamp(b.h + dy, Math.min(lim.minH, maxH), maxH);
+    } // 侧栏从左下角拉伸，右上角保持固定
+    layout[drag.which] = drag.which === "panel"
+      ? fitPanelRect(L, document.documentElement.clientWidth || innerWidth, innerHeight) : L;
     applyLayout();
   }
   function endDrag() {
@@ -649,6 +787,12 @@
     return a;
   };
   function standby() {
+    checkWideAuto();
+    if (panel || dockActive) {
+      const before = dockActive;
+      syncDockLayout();
+      if (before !== dockActive) syncPanelHandles();
+    }
     if (imeBox) { if (listKey !== currentKey().key) loadList(); else paintMini(); }
     if (stt !== "ime" || recording || !alive() || !video() || !document.hasFocus()) return;
     const ae = document.activeElement;
@@ -710,7 +854,48 @@
     }
   }
 
+  function openTyping(previous = null) {
+    if (typing) return;
+    const v = video();
+    if (!v) return;
+    const box = document.createElement("div");
+    box.id = "va-typing";
+    box.innerHTML = '<div class="va-typing-title">添加学习标注</div><textarea placeholder="写下你的疑问或想法…"></textarea><div class="va-typing-actions"><span>Ctrl / ⌘ + Enter 保存</span><button type="button" class="cancel">取消</button><button type="button" class="save">保存</button></div>';
+    const wasPlaying = !v.paused && !v.ended;
+    typing = { v, key: currentKey().key, start: previous?.start ?? v.currentTime, frame: previous?.frame || captureFrame(v), wasPlaying, box };
+    if (wasPlaying) v.pause();
+    host().appendChild(box);
+    const ta = box.querySelector("textarea");
+    box.querySelector(".cancel").onclick = () => closeTyping(false);
+    box.querySelector(".save").onclick = () => closeTyping(true);
+    box.addEventListener("keydown", e => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTyping(false); }
+      else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+        e.preventDefault(); e.stopPropagation(); closeTyping(true);
+      }
+    });
+    ta.focus({ preventScroll: true });
+  }
+  function closeTyping(save) {
+    const t = typing;
+    if (!t) return;
+    const text = t.box.querySelector("textarea").value.trim();
+    if (save && !text) { t.box.querySelector("textarea").focus(); return; }
+    typing = null;
+    t.box.remove();
+    const same = currentKey().key === t.key && video() === t.v;
+    if (save && same) {
+      recording = { id: "ann_" + Date.now().toString(36), key: t.key, start: t.start, rate: t.v.playbackRate,
+        volume: t.v.volume, frame: t.frame, t0: Date.now(), micOk: false, startFrom: "key",
+        typedText: text, metaP: loadMeta(), subsP: subtitles() };
+      finishRecord().catch(e => toast("⚠️ 保存失败：" + (e.message || e), 4000));
+    }
+    if (same && t.wasPlaying && t.v.paused && !t.v.ended) {
+      const p = t.v.play(); if (p && p.catch) p.catch(() => {});
+    }
+  }
   async function toggleRecordInner(arm) {
+    if (stt === "type" || typing) { typing ? closeTyping(true) : openTyping(); return; }
     const v = video();
     if (!v) { toast("⚠️ 这个页面上没找到视频"); return; }
     if (!recording) {
@@ -777,7 +962,7 @@
     const end = sameVideo && v ? v.currentTime : r.start + (Date.now() - r.t0) / 1000 * RATE_DURING;
     restore(r);
     clearTimeout(idleTimer); clearTimeout(noTextTimer); composing = false;
-    const imeText = hideImeBox();
+    const imeText = r.typedText || hideImeBox();
     if (panel && document.activeElement === panel) { panel.blur(); window.focus(); } // 焦点还给视频页
     paintMini();
     const frames = sameVideo ? framesFor(r.start - FB.before, end) : []; // 倒回补听前先取，补听会把进度拉回去
@@ -803,7 +988,7 @@
       start_from: r.startFrom, // key = 按右 Option 那一刻开始；text = 页面没收到按键，按豆包出字那一刻开始
       end,
       mode: "background",
-      voice: imeText && !(voice && voice.ok) ? { audio_id: null, seconds: null, transcript: imeText, transcript_source: "ime" }
+      voice: imeText && !(voice && voice.ok) ? { audio_id: null, seconds: null, transcript: imeText, transcript_source: r.typedText ? "typed" : "ime" }
         : voice && voice.ok ? {
         audio_id: voice.id, seconds: voice.seconds,
         transcript: imeText || voice.transcript || null,
@@ -849,6 +1034,20 @@
   }
 
   // ---------- 标注列表（扩展自己的页面，嵌在右侧） ----------
+  function checkWideAuto() {
+    const wide = wideDockAvailable();
+    if (wide === wasWideDock) return;
+    wasWideDock = wide;
+    if (wide) {
+      if (!panel || panel.style.display === "none") {
+        autoWidePanel = true;
+        togglePanel(true, { auto: true }); // 切宽屏继续播放
+      }
+    } else if (autoWidePanel) {
+      autoWidePanel = false;
+      togglePanel(false);
+    }
+  }
   // 只恢复由侧栏暂停的播放；用户主动播放后就把控制权交还给播放器。
   let panelPause = null;
   function releasePanelPause(resume) {
@@ -871,10 +1070,10 @@
   }
   let showCardId = null; // 点“新卡片”后要在侧栏里滚到并展开的那张
   let openTab = null;    // 侧栏要切到的标签页（从课程知识表跳到别的视频后，回来还在知识表）
-  function togglePanel(force) {
+  function togglePanel(force, options = {}) {
     if (!panel && force === false) return;
     if (!panel) {
-      pauseForPanel();
+      if (!options.auto) pauseForPanel();
       panel = document.createElement("iframe");
       panel.id = "va-panel";
       panel.allow = "autoplay";
@@ -886,9 +1085,12 @@
       return;
     }
     const show = force ?? panel.style.display === "none";
-    if (show) pauseForPanel();
+    if (show && panel.style.display === "none" && !options.auto) pauseForPanel();
+    if (!show) autoWidePanel = false;
     panel.style.display = show ? "" : "none";
     if (!show) releasePanelPause(true);
+    syncDockLayout();
+    syncPanelHandles();
     paintMini();
     if (show) pushState();
   }
@@ -921,6 +1123,7 @@
     if (d.type === "close") togglePanel(false);
     if (d.type === "key") onKey(d.kind, d.key, d.repeat, d.code);
     if (d.type === "drag" && d.which === "panel") {
+      if (dockActive) return; // 双栏时侧栏固定在右边
       if (d.phase === "start") {
         if (drag) endDrag();
         const r = panel.getBoundingClientRect();
@@ -977,6 +1180,7 @@
   setInterval(() => {
     const k = currentKey().key;
     if (k === metaKey) return;
+    if (typing && typing.key !== k) closeTyping(false);
     releasePanelPause(false); // 换视频后不再恢复上一段的播放
     if (recording && recording.key !== k) finishRecord();
     metaKey = k;

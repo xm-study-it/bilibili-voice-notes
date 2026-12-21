@@ -34,10 +34,9 @@ function dragFrom(e, mode) {
   el.addEventListener("pointermove", mv); el.addEventListener("pointerup", up); el.addEventListener("pointercancel", up);
 }
 document.querySelector("header").addEventListener("pointerdown", e => {
-  if (e.target.closest("button, select, input, textarea, a, #grip")) return;
+  if (e.target.closest("button, select, input, textarea, a")) return;
   dragFrom(e, "move");
 });
-$("grip").addEventListener("pointerdown", e => dragFrom(e, "resize"));
 $("gear").onclick = () => chrome.runtime.openOptionsPage();
 $("stats").onclick = () => chrome.runtime.sendMessage({ target: "background", type: "open-stats" });
 // 使用统计：只记在本机，不上传
@@ -360,6 +359,34 @@ $("course-pick").onchange = () => { pickedCourse = $("course-pick").value; rende
 const courseIdOf = a => self.CardAgent?.courseIdOf ? CardAgent.courseIdOf(a)
   : String((a.course || {}).id || (a.video || {}).bvid || (a.video || {}).key || "").replace(/[^\w\-\u4e00-\u9fa5]/g, "_").slice(0, 80);
 function renderCourseSoon() { clearTimeout(courseTimer); courseTimer = setTimeout(renderCourse, 300); }
+const seasonLookups = new Map();
+async function updateCourseLink(id, course, anns) {
+  const row = $("course-link-row"), link = $("course-link");
+  row.dataset.course = id || "";
+  row.hidden = true;
+  link.removeAttribute("href");
+  if (!id) return;
+  const ann = anns.find(a => courseIdOf(a) === id && a.video?.bvid);
+  const current = state.course?.id === id ? state.course : null;
+  const c = { ...(ann?.course || {}), ...(course || {}), ...(current || {}), id };
+  const v = ann?.video || (current ? { bvid: state.bvid } : null);
+  const show = dest => {
+    if (row.dataset.course !== id || !dest) return;
+    link.href = dest.url;
+    link.textContent = dest.label;
+    row.hidden = false;
+  };
+  show(CourseView.coursePageUrl(c, v));
+  if (!/^season_\d+$/.test(id) || c.mid || !v?.bvid) return;
+  // 旧标注可能没有 UP 主 UID，点击前先补查合集信息。
+  if (!seasonLookups.has(v.bvid)) {
+    seasonLookups.set(v.bvid, fetch("https://api.bilibili.com/x/web-interface/view?bvid=" + encodeURIComponent(v.bvid))
+      .then(r => r.json()).then(j => j.data || null).catch(() => null));
+  }
+  const data = await seasonLookups.get(v.bvid);
+  if (String(data?.ugc_season?.id) !== id.slice(7)) return;
+  show(CourseView.coursePageUrl({ ...c, mid: data.ugc_season.mid || data.owner?.mid }, v));
+}
 async function renderCourse() {
   // 只读标注和知识表（截图、字幕、统计都不读）
   const keys = chrome.storage.local.getKeys ? (await chrome.storage.local.getKeys()).filter(k => k.startsWith("ann:") || k.startsWith("kn:")) : null;
@@ -378,6 +405,7 @@ async function renderCourse() {
   pick.innerHTML = courses.map(c => `<option value="${esc(c.id)}">${esc(c.title)}${c.id === here ? "（当前视频）" : ""}</option>`).join("");
   if (id) pick.value = id;
   const body = $("course-body");
+  updateCourseLink(id, (all["kn:" + id] || {}).course, anns);
   if (!id) { body.innerHTML = CourseView.viewHTML(CourseView.buildCourseView(null, [])); return; }
   const view = CourseView.buildCourseView(all["kn:" + id], anns);
   // 重画时保留各分组的展开/收起（同一门课）
