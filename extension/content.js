@@ -849,11 +849,32 @@
   }
 
   // ---------- 标注列表（扩展自己的页面，嵌在右侧） ----------
+  // 只恢复由侧栏暂停的播放；用户主动播放后就把控制权交还给播放器。
+  let panelPause = null;
+  function releasePanelPause(resume) {
+    const p = panelPause;
+    if (!p) return;
+    panelPause = null;
+    p.v.removeEventListener("play", p.onPlay);
+    if (resume && !recording && currentKey().key === p.key && video() === p.v && p.v.paused && !p.v.ended) {
+      const result = p.v.play();
+      if (result && result.catch) result.catch(() => {}); // 浏览器可能阻止自动播放
+    }
+  }
+  function pauseForPanel() {
+    const v = video();
+    if (!v || v.paused || v.ended || recording || panelPause) return;
+    const onPlay = () => releasePanelPause(false);
+    panelPause = { v, key: currentKey().key, onPlay };
+    v.addEventListener("play", onPlay);
+    v.pause();
+  }
   let showCardId = null; // 点“新卡片”后要在侧栏里滚到并展开的那张
   let openTab = null;    // 侧栏要切到的标签页（从课程知识表跳到别的视频后，回来还在知识表）
   function togglePanel(force) {
     if (!panel && force === false) return;
     if (!panel) {
+      pauseForPanel();
       panel = document.createElement("iframe");
       panel.id = "va-panel";
       panel.allow = "autoplay";
@@ -865,7 +886,9 @@
       return;
     }
     const show = force ?? panel.style.display === "none";
+    if (show) pauseForPanel();
     panel.style.display = show ? "" : "none";
+    if (!show) releasePanelPause(true);
     paintMini();
     if (show) pushState();
   }
@@ -954,6 +977,7 @@
   setInterval(() => {
     const k = currentKey().key;
     if (k === metaKey) return;
+    releasePanelPause(false); // 换视频后不再恢复上一段的播放
     if (recording && recording.key !== k) finishRecord();
     metaKey = k;
     returnPoint = null;
