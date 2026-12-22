@@ -28,28 +28,29 @@
 
   <div class="step" id="s-ime">
     <h2><span class="tick"></span>1. 选择语音转文字方式</h2>
-    <div class="help">大陆用户建议先试豆包输入法，适合日常中文口述。也可以用你已有的语音输入法。需要安装豆包时，可到 <a href="https://www.doubao.com" target="_blank" rel="noopener">豆包官网</a> 查找（Mac 也可在 App Store 搜索）。</div>
+    <div class="help">默认使用 Chrome 语音识别，无需安装语音输入法。首次口述时请允许麦克风，识别服务可能需要联网。</div>
     <div class="body">
-      <textarea id="imeBox" placeholder="切到语音输入法，说一句“你好”，看到汉字出现就算通过"></textarea>
+      <button id="useChrome">使用 Chrome 识别</button>
+      <details><summary>使用已有语音输入法（可选）</summary>
+        <textarea id="imeBox" placeholder="切到语音输入法，说一句“你好”"></textarea>
+      </details>
       <div class="st" id="imeSt"></div>
-      <button id="useChrome" class="sec">尝试 Chrome 识别，无需安装输入法</button>
-      <div class="st">Chrome 识别需要浏览器支持，可能需要连接在线语音服务。使用时点口述键开始，再点一次结束。</div>
       <button id="useTyping" class="sec">使用打字标注</button>
       <div class="st">无需语音输入法。按口述键暂停视频，写完保存后继续播放。</div>
     </div>
   </div>
 
   <div class="step" id="s-alt">
-    <h2><span class="tick"></span><span>2. 网页能收到<span data-key>右 Option</span>键</span></h2>
-    <div class="help">在B站视频页按一下<b><span data-key>右 Option</span></b> 就开始口述（视频放慢、调低音量）。使用输入法时，请让插件口述键与输入法语音键一致。现在按一下<span data-key>右 Option</span>试试。</div>
-    <div class="help" id="winHelp" hidden>Windows 版豆包默认<b>按住右 Alt 说话、松开结束</b>（也可以按一次 右 Alt+空格 开始，再按一次结束），两种插件都认。如果你在豆包设置里把语音键改成了“左 Ctrl+Win”，这里也改成一样的：
-      <select id="trigger"><option value="altRight">右 Alt（豆包默认）</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
-    <div class="body"><div class="st" id="altSt">等你按<span data-key>右 Option</span>…</div></div>
+    <h2><span class="tick"></span><span>2. 确认口述操作方式</span></h2>
+    <div class="help">在视频页点击右上角口述状态栏开始和结束。也可以使用插件快捷键 <b><span data-key>右 Option</span></b>，按一下试试。</div>
+    <div class="help" id="winHelp" hidden>插件快捷键可选
+      <select id="trigger"><option value="altRight">右 Alt</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
+    <div class="body"><div class="st" id="altSt">等你按<span data-key>右 Option</span>…</div><button id="useClick" class="sec">使用点击操作</button></div>
   </div>
 
   <div class="step" id="s-key">
-    <h2><span class="tick"></span>3. 填 DeepSeek API Key</h2>
-    <div class="help">口述后用它生成学习卡片。到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com 的 API keys 页</a> 登录、点“创建 API key”，复制 sk- 开头的那串，并在“充值”页充一点钱（几块钱够用很久）。Key 只存在这个浏览器里。</div>
+    <h2><span class="tick"></span>3. 填 DeepSeek API Key（生成学习卡片时需要）</h2>
+    <div class="help">只录音或打字标注可以跳过这步，直接打开 B 站视频页。到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com 的 API keys 页</a> 登录、点“创建 API key”，复制 sk- 开头的那串，并在“充值”页充一点钱。Key 只存在这个浏览器里。</div>
     <div class="body">
       <div class="row"><input id="key" type="password" placeholder="sk-…" autocomplete="off"><button id="check">验证并保存</button></div>
       <div class="st" id="keySt"></div>
@@ -57,7 +58,7 @@
   </div>
 
   <div id="done">
-    ✅ 都准备好了。打开一个B站视频课，按<span data-key>右 Option</span>试试。使用语音时，浏览器可能会问麦克风权限。
+    ✅ 都准备好了。打开一个B站视频课，点击口述状态栏试试。使用语音时，浏览器可能会问麦克风权限。
     <div class="row"><button id="go-bili">去 B 站</button><button id="close-page" class="sec">关闭此页</button></div>
   </div>
   <script src="keyname.js"></script>

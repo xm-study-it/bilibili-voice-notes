@@ -520,9 +520,11 @@ ${course.videos.map(v => `| [${cell((course.courses && course.courses.length > 1
       h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
       parts.push(new Uint8Array(h.buffer), name, data);
       const c = new DataView(new ArrayBuffer(46));
-      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      // Unix 2.0 创建标记配合普通文件权限，避免 macOS unzip 按 DOS 编码转换 UTF-8 路径。
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 0x0314, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
       c.setUint16(12, dosTime, true); c.setUint16(14, dosDate, true); c.setUint32(16, crc, true);
       c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, name.length, true);
+      c.setUint32(38, 0o100644 << 16, true);
       c.setUint32(42, off, true);
       central.push(new Uint8Array(c.buffer), name);
       off += 30 + name.length + data.length;

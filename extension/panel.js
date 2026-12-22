@@ -70,7 +70,7 @@ async function render() {
   const list = $("list");
   viewObs.disconnect();
   list.innerHTML = items.length ? "" :
-    `<div class="empty">还没有标注。<br>看视频时点一下<b>${self.VAKey.current}</b> 用豆包说话，右上角小面板会显示“口述中”；停一会儿或再点一下${self.VAKey.current}就保存，并倒回开口处补听。<br>点标注的时间跳过去，<b>${self.VAKey.IS_MAC ? "Option" : "Alt"}+B</b> 跳回刚才看的位置。</div>`;
+    `<div class="empty">还没有标注。<br>点击视频页右上角的<b>口述状态栏</b>开始，再点一次结束保存。使用 Chrome 识别时，说完停顿也会自动保存。<br>使用其他语音输入法时，请先在上方菜单选择「用输入法」，再按该输入法或系统的听写快捷键。<br>点标注时间跳转，<b>${self.VAKey.IS_MAC ? "Option" : "Alt"}+B</b> 跳回刚才看的位置。</div>`;
   items.forEach((a, i) => {
     const el = document.createElement("div");
     el.className = "card";
@@ -292,8 +292,8 @@ chrome.runtime.onMessage.addListener(msg => {
   $("live-text").innerHTML = esc(msg.final || "") + (msg.interim ? `<i>${esc(msg.interim)}</i>` : "")
     + (msg.error ? `<i>（实时转文字出错：${esc(msg.error)}）</i>` : "") || "<i>说吧，我在听…</i>";
 });
-let stt = "ime";
-chrome.storage.local.get("settings").then(r => { stt = (r.settings || {}).stt || "ime"; $("stt").value = stt; });
+let stt = "chrome";
+chrome.storage.local.get("settings").then(r => { stt = (r.settings || {}).stt || "chrome"; $("stt").value = stt; });
 $("stt").onchange = async () => { // 合并写入：settings 里还有停顿秒数、补听开关
   stt = $("stt").value;
   const cur = (await chrome.storage.local.get("settings")).settings || {};
@@ -313,7 +313,7 @@ const speech = {
     liveId = id; $("live").hidden = false;
     const ime = stt === "ime";
     if (ime) { $("live").hidden = true; return; } // 输入法模式的输入框在视频页上，这里不用显示
-    $("live-h").textContent = ime ? "🎙 口述中：用豆包说话" : "🎙 正在听你说…";
+    $("live-h").textContent = ime ? "🎙 口述中：使用你的语音输入法" : "🎙 正在听你说…";
     $("live-text").hidden = ime; $("live-input").hidden = !ime;
     $("live-text").innerHTML = "<i>说吧，我在听…</i>";
     if (ime) { $("live-input").value = ""; $("live-input").focus(); }

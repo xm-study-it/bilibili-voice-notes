@@ -12,6 +12,7 @@ function setup(paused = false) {
   const ta = { value: "", focus() {} };
   const box = { querySelector(s) { return s === "textarea" ? ta : {}; }, addEventListener() {}, remove() { this.removed = true; } };
   const c = { v, ta, box, key: "one", saved: null, typing: null, recording: null,
+    location: { href: "https://www.bilibili.com/video/BVone" }, annotationId: () => "ann_test",
     video: () => v, currentKey: () => ({ key: c.key }), captureFrame: () => "frame",
     document: { createElement: () => box }, host: () => ({ appendChild() {} }),
     loadMeta: () => Promise.resolve({}), subtitles: () => Promise.resolve({}),

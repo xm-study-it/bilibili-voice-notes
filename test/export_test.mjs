@@ -113,7 +113,11 @@ ok(r4.conflicts.length === 1 && r4.written.length === 0 && mem.size === sizeBefo
 
 // zip：用系统 unzip 校验
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "vaexp-"));
-fs.writeFileSync(path.join(tmp, "a.zip"), X.zip(P.files.map(f => ({ name: f.path, data: f.data }))));
+const archive = Buffer.from(X.zip(P.files.map(f => ({ name: f.path, data: f.data }))));
+const central = archive.readUInt32LE(archive.length - 6); // 无注释的 EOCD 中的中央目录偏移
+ok((archive.readUInt16LE(6) & 0x800) && (archive.readUInt16LE(central + 8) & 0x800), "本地文件头和中央目录均标记 UTF-8");
+ok(archive[central + 5] === 3 && (archive.readUInt16LE(central + 40) & 0o100400) === 0o100400, "Unix 创建标记与可读文件权限，兼容 Mac unzip");
+fs.writeFileSync(path.join(tmp, "a.zip"), archive);
 const list = execFileSync("unzip", ["-t", path.join(tmp, "a.zip")], { encoding: "utf8" });
 ok(/No errors detected/.test(list), "zip 校验通过（CRC 正确）");
 execFileSync("unzip", ["-q", "-o", path.join(tmp, "a.zip"), "-d", path.join(tmp, "x")]);

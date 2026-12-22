@@ -1,4 +1,4 @@
-// 首次使用引导：三步检查（豆包上屏、口述键、DeepSeek Key），通过就打勾，结果存在 storage 的 onboarding 里。
+// 首次使用引导：三步检查（转文字方式、口述操作、DeepSeek Key），通过就打勾，结果存在 storage 的 onboarding 里。
 const $ = id => document.getElementById(id);
 const HAN = /[\u3400-\u9fff]/;
 const LLM_DEFAULTS = { mode: "direct", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
@@ -48,6 +48,11 @@ $("imeBox").addEventListener("input", e => {
 $("imeBox").addEventListener("compositionend", e => {
   if (HAN.test(e.data || "")) { $("imeSt").textContent = "✅ 收到了：" + e.data.slice(-20); chooseSpeechMode("ime"); mark("ime"); }
 });
+
+$("useClick").onclick = async () => {
+  $("altSt").textContent = "✅ 使用视频页状态栏点击操作。";
+  await mark("alt");
+};
 
 // ---------- 2. 口述键：Mac 右 Option，Windows 右 Alt（AltGr 也是 AltRight），或 Windows 豆包可选的左 Ctrl+Win ----------
 const K = self.VAKey;

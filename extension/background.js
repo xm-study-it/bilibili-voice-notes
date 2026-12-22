@@ -1,5 +1,6 @@
 // 后台：转发快捷键；管理 offscreen 页（录麦克风只能在扩展自己的页面里做）；排队生成卡片。
 importScripts("simple-agent.js");
+importScripts("drafts.js");
 importScripts("stats.js"); // 使用数据统计（只存本机）
 try { importScripts("agent.js"); } catch (e) { /* 完整 Agent 还没放进来，就用简单版 */ }
 importScripts("export.js");
@@ -13,8 +14,13 @@ async function ensureOffscreen() {
   });
 }
 
+let openingOffscreen = null;
 async function toOffscreen(msg) {
-  await ensureOffscreen();
+  // 共用同一次创建，避免两个页面同时创建文档，也让紧随 start 的取消按顺序到达。
+  if (msg.type === "start" || msg.type === "delete") {
+    openingOffscreen ||= ensureOffscreen().finally(() => { openingOffscreen = null; });
+  }
+  if (openingOffscreen) await openingOffscreen;
   return chrome.runtime.sendMessage({ target: "offscreen", ...msg });
 }
 
@@ -28,7 +34,7 @@ chrome.action.onClicked.addListener(() => sendToActiveTab({ type: "command", cmd
 
 // 插件安装 / 刷新后：已经打开的B站视频页里还是旧脚本（已断线），把新脚本注入进去，不用手动刷新页面
 chrome.runtime.onInstalled.addListener(async details => {
-  // 第一次安装：打开首次使用引导（豆包、右 Option、DeepSeek Key 三步检查）
+  // 第一次安装：打开首次使用引导（输入方式、口述操作、DeepSeek Key）
   if (details && details.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }).catch(() => {});
   const tabs = await chrome.tabs.query({ url: ["https://www.bilibili.com/video/*", "https://www.bilibili.com/list/*", "https://www.bilibili.com/bangumi/play/*"] }).catch(() => []);
   for (const t of tabs) {
@@ -37,15 +43,36 @@ chrome.runtime.onInstalled.addListener(async details => {
   }
 });
 
+// 由仍持有麦克风的 offscreen 页核对归属，后台休眠再唤醒也能释放。关页时不新建文档。
+function releaseTabRecording(tabId) {
+  toOffscreen({ type: "release-tab", tabId }).catch(() => {});
+}
+chrome.tabs.onRemoved.addListener(releaseTabRecording);
+chrome.tabs.onReplaced.addListener((added, removed) => releaseTabRecording(removed));
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  // pushState 切分 P 也会进入 loading。等导航完成再确认原文档是否还在，给页面正常收尾的机会。
+  if (change.status === "complete") toOffscreen({ type: "probe-tab", tabId }).catch(() => {});
+});
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.target !== "background") return;
   (async () => {
-    if (msg.type === "rec-start") {
-      const res = await toOffscreen({ type: "start", id: msg.id, speech: msg.speech });
+    if (["rec-start", "rec-stop", "rec-cancel"].includes(msg.type)) {
+      const tabId = sender.tab?.id;
+      if (tabId == null || typeof msg.id !== "string" || !msg.id) return { error: "invalid-session" };
+      const res = await toOffscreen({ type: msg.type.slice(4), id: msg.id, speech: msg.speech,
+        tabId, documentId: sender.documentId });
       if (res && res.error === "NotAllowedError") {
         chrome.tabs.create({ url: chrome.runtime.getURL("setup.html") });
       }
       return res;
+    }
+    if (["speech-live", "rec-aborted", "rec-probe"].includes(msg.type)) {
+      if (sender.url !== chrome.runtime.getURL(OFFSCREEN) || sender.tab) return { error: "invalid-source" };
+      const response = chrome.tabs.sendMessage(msg.tabId, { type: msg.type, id: msg.id,
+        final: msg.final, interim: msg.interim, error: msg.error },
+        msg.documentId ? { documentId: msg.documentId } : { frameId: 0 }).catch(() => {});
+      if (msg.type === "rec-probe") return (await response) || { alive: false };
+      return { ok: true };
     }
     if (msg.type === "submit") return submit(msg.key, msg.id, msg.force);
     if (msg.type === "ann-add") return addAnn(msg.key, msg.ann);
@@ -76,7 +103,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "open-options") return chrome.runtime.openOptionsPage();
     if (msg.type === "stats-clear") return Stats.clear().then(() => ({ ok: true }));
     if (msg.type === "open-stats") return chrome.tabs.create({ url: chrome.runtime.getURL("stats.html") });
-    if (msg.type === "rec-stop") return toOffscreen({ type: "stop" });
     if (msg.type === "delete-audio") return toOffscreen({ type: "delete", id: msg.id });
   })().then(sendResponse, e => sendResponse({ error: String(e) }));
   return true;
@@ -146,17 +172,28 @@ async function withFrame(a) {
 async function addAnn(key, a) {
   return withAnnLock(key, async () => {
     const k = "ann:" + key;
-    const shot = takeShot(a);
-    if (shot) await chrome.storage.local.set(shot);
-    // 口述前后的画面（卡片 Agent 的 get_frames 读）：另存 frames:<id> = [{t, data}]，标注里只记张数
-    if (Array.isArray(a.frames)) {
-      if (a.frames.length) await chrome.storage.local.set({ ["frames:" + a.id]: a.frames });
-      if (a.frames.length) a.frames = a.frames.length; else delete a.frames;
-    }
     const cur = (await chrome.storage.local.get(k))[k] || [];
+    // 更新补存和正常保存可能交错，同一条只追加一次。
+    if (cur.some(item => item.id === a.id)) return { ok: true };
+    const changes = takeShot(a) || {};
+    if (Array.isArray(a.frames)) {
+      if (a.frames.length) {
+        changes["frames:" + a.id] = a.frames;
+        a.frames = a.frames.length;
+      } else delete a.frames;
+    }
     cur.push(a);
     cur.sort((x, y) => x.start - y.start);
-    await chrome.storage.local.set({ [k]: cur });
+    try {
+      // 一次写入标注和截图，避免留下只有图片的记录。
+      await chrome.storage.local.set({ ...changes, [k]: cur });
+    } catch (error) {
+      // 音频已先写入 IndexedDB。只回滚本次会话，不能删除已有标注的录音。
+      if (a.id && a.voice?.audio_id === a.id) {
+        await toOffscreen({ type: "delete", id: a.id }).catch(e => console.warn("清理录音失败", e));
+      }
+      throw error;
+    }
     return { ok: true };
   });
 }
@@ -384,9 +421,10 @@ async function updateBadge() {
 let isMac = null;
 async function idleTitle() {
   if (isMac === null) isMac = await chrome.runtime.getPlatformInfo().then(i => i.os === "mac").catch(() => true);
-  const tk = ((await chrome.storage.local.get("settings")).settings || {}).triggerKey;
+  const { triggerKey, stt } = (await chrome.storage.local.get("settings")).settings || {};
+  const action = stt === "type" ? "打字标注" : stt === "ime" ? "用输入法口述" : "开始口述";
   const alt = isMac ? "Option" : "Alt";
-  return `口述标注：点${tk === "ctrlWin" ? "左 Ctrl+Win" : "右 " + alt} 用豆包说话；${alt}+L 标注列表，${alt}+B 跳回`;
+  return `口述标注：点${triggerKey === "ctrlWin" ? "左 Ctrl+Win" : "右 " + alt} ${action}，${alt}+L 标注列表，${alt}+B 跳回`;
 }
 chrome.storage.onChanged.addListener(ch => {
   if (ch.settings) updateBadge().catch(() => {}); // 换了口述键：图标提示跟着改
