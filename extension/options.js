@@ -24,7 +24,75 @@ async function save() {
   return s;
 }
 
-$("save").onclick = async () => { if (await save()) msg("✅ 已保存。回到B站视频页口述一条试试。"); };
+const requested = new URLSearchParams(location.hash.slice(1));
+const note = requested.get("note"), video = requested.get("video");
+// 两个配置入口都保留视频标签页，返回时不刷新播放器。切过分 P 时另开原视频。
+async function returnToVideo() {
+  const tab = await chrome.tabs.getCurrent();
+  const id = tab?.openerTabId;
+  const source = id == null ? null : await chrome.tabs.sendMessage(id, { type: "video-probe" }).catch(() => null);
+  if (source?.key === video) {
+    const original = await chrome.tabs.update(id, { active: true });
+    await chrome.windows.update(original.windowId, { focused: true });
+    window.close();
+    return;
+  }
+  const key = "ann:" + video;
+  const item = (await chrome.storage.local.get(key))[key]?.find(a => a.id === note);
+  const url = new URL(item?.video?.url || "about:blank");
+  if (url.origin !== "https://www.bilibili.com") throw new Error("missing video");
+  url.searchParams.set("t", Math.max(0, Math.floor(item.start || 0)));
+  await chrome.tabs.update(tab.id, { url: url.href });
+}
+
+let submitted = false;
+if (note && video) {
+  $("save").textContent = "保存并生成这条卡片";
+  $("model-settings").open = true;
+  document.body.classList.add("api-view");
+  document.title = "生成学习卡片 · 口述标注";
+  $("api-intro").hidden = $("skip-api").hidden = false;
+  $("apiKey").placeholder = "粘贴 API Key";
+  $("skip-api").onclick = () => window.close();
+  $("apiKey").focus();
+  const key = "ann:" + video;
+  chrome.storage.local.get(key).then(data => {
+    const item = data[key]?.find(a => a.id === note);
+    if (!item) {
+      $("intro-status").textContent = "找不到这条标注，请返回视频查看";
+      $("save").disabled = true;
+      return;
+    }
+    const sec = Math.max(0, Math.floor(item.start || 0));
+    const time = [Math.floor(sec / 60), sec % 60].map(v => String(v).padStart(2, "0")).join(":");
+    const text = item.voice?.transcript?.trim() || "口述标注";
+    $("intro-note").textContent = time + "  ·  " + (text.length > 80 ? text.slice(0, 80) + "…" : text);
+  });
+}
+$("save").onclick = async () => {
+  if (note && video && $("mode").value === "direct" && !$("apiKey").value.trim())
+    return msg("请先填入 API Key。标注已保存在本机。");
+  const button = $("save");
+  button.disabled = true;
+  try {
+    if (submitted) return await returnToVideo();
+    const s = await save();
+    if (!s) return;
+    if (!note || !video) return msg("已保存。已有标注可在列表中单独生成卡片。");
+    const r = await chrome.runtime.sendMessage({ target: "background", type: "submit", key: video, id: note });
+    if (!r || r.error || !["queued", "processing", "done", "pending"].includes(r.status))
+      return msg("提交失败，请检查配置后重试。");
+    submitted = true;
+    button.textContent = "返回刚才的视频";
+    $("skip-api").hidden = true;
+    for (const field of ["apiKey", "baseUrl", "model", "mode"]) $(field).disabled = true;
+    msg(r.status === "done" ? "卡片已生成。" : "已提交，卡片生成后会显示在视频侧栏。");
+  } catch {
+    msg(submitted ? "暂时无法返回，请再试一次。" : "保存或提交失败，请检查配置后重试。");
+  } finally {
+    button.disabled = false;
+  }
+};
 $("test").onclick = async () => {
   if (!(await save())) return;
   msg("⏳ 正在用一条测试标注生成卡片…");
@@ -80,21 +148,60 @@ chrome.storage.local.get("settings").then(r => {
   $("idleSec").value = s.idleSec || IDLE_DEFAULT;
   $("catchUp").checked = s.catchUp !== false;
   $("debugKeys").checked = !!s.debugKeys;
-  $("triggerKey").value = s.triggerKey === "ctrlWin" ? "ctrlWin" : "altRight";
-  $("triggerRow").hidden = /Mac/.test(navigator.platform); // Mac 上只有右 Option
+  fillShortcuts(s);
 });
 async function saveSpeech() {
   let idleSec = Number($("idleSec").value) || IDLE_DEFAULT;
   idleSec = Math.min(10, Math.max(1.5, idleSec));
   $("idleSec").value = idleSec;
   const cur = (await chrome.storage.local.get("settings")).settings || {};
-  await chrome.storage.local.set({ settings: { ...cur, idleSec, catchUp: $("catchUp").checked, debugKeys: $("debugKeys").checked, triggerKey: $("triggerKey").value } });
+  await chrome.storage.local.set({ settings: { ...cur, idleSec, catchUp: $("catchUp").checked, debugKeys: $("debugKeys").checked } });
   $("msg2").textContent = `✅ 已保存：停 ${idleSec} 秒算说完；${$("catchUp").checked ? "说完倒回补听" : "说完不倒回"}${$("debugKeys").checked ? "；按键调试已开（看页面控制台）" : ""}`;
 }
 $("idleSec").onchange = saveSpeech;
 $("catchUp").onchange = saveSpeech;
 $("debugKeys").onchange = saveSpeech;
-$("triggerKey").onchange = saveSpeech;
+// 快捷设置单独保存，不改变用户已选的听写方式和模型。
+for (const [code, name] of Object.entries(VAKey.keys)) {
+  if (VAKey.IS_MAC && code === "ctrlWin") continue;
+  $("triggerKey").add(new Option(name, code));
+}
+const fields = VAKey.phrases().map((_, i) => {
+  const row = document.createElement("div");
+  row.className = "phrase";
+  row.innerHTML = `<kbd>${i+1}</kbd><input aria-label="按钮 ${i+1}" maxlength="5" required><input aria-label="标注文字 ${i+1}" maxlength="150" required>`;
+  $("phrases").append(row);
+  return row.querySelectorAll("input");
+});
+function previewShortcuts() {
+  const key = $("triggerKey").value;
+  $("shortcut-preview").textContent = key === "off" ? "只用鼠标点击标记" :
+    `单按 ${VAKey.label(key)} 开始或结束口述，按住加 1、2、3 快捷标记`;
+  $("shortcut-msg").textContent = "";
+}
+function fillShortcuts(settings) {
+  $("triggerKey").value = VAKey.normalize(settings.triggerKey);
+  if (!$("triggerKey").value) $("triggerKey").value = "altRight";
+  VAKey.phrases(settings).forEach(({label, text}, i) => {
+    fields[i][0].value = label;
+    fields[i][1].value = text;
+  });
+  previewShortcuts();
+}
+$("triggerKey").onchange = previewShortcuts;
+$("phrases").oninput = previewShortcuts;
+async function saveShortcuts() {
+  const quickPhrases = fields.map(([label, text]) => ({ label: label.value.trim(), text: text.value.trim() }));
+  if (quickPhrases.some(p => !p.label || !p.text)) {
+    $("shortcut-msg").textContent = "名称和文字都要填写";
+    return;
+  }
+  const { settings } = await chrome.storage.local.get("settings");
+  await chrome.storage.local.set({ settings: { ...settings, triggerKey: $("triggerKey").value, quickPhrases } });
+  $("shortcut-msg").textContent = "已保存，立即生效";
+}
+$("shortcut-save").onclick = saveShortcuts;
+$("shortcut-reset").onclick = () => { fillShortcuts({}); return saveShortcuts(); };
 
 // ---------- 导出与备份（全部课程） ----------
 async function exRun(fn, ...args) {

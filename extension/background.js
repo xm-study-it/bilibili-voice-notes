@@ -1,9 +1,14 @@
 // 后台：转发快捷键；管理 offscreen 页（录麦克风只能在扩展自己的页面里做）；排队生成卡片。
-importScripts("simple-agent.js");
+importScripts("keyname.js", "simple-agent.js");
 importScripts("drafts.js");
+importScripts("usage-analytics.js");
 importScripts("stats.js"); // 使用数据统计（只存本机）
 try { importScripts("agent.js"); } catch (e) { /* 完整 Agent 还没放进来，就用简单版 */ }
 importScripts("export.js");
+importScripts("course-classifier.js");
+function logUsage(event, data) {
+  return Promise.all([Stats.log(event, data), UsageAnalytics.send(event)]).then(([result]) => result);
+}
 const OFFSCREEN = "offscreen.html";
 
 async function ensureOffscreen() {
@@ -34,13 +39,21 @@ chrome.action.onClicked.addListener(() => sendToActiveTab({ type: "command", cmd
 
 // 插件安装 / 刷新后：已经打开的B站视频页里还是旧脚本（已断线），把新脚本注入进去，不用手动刷新页面
 chrome.runtime.onInstalled.addListener(async details => {
-  // 第一次安装：打开首次使用引导（输入方式、口述操作、DeepSeek Key）
+  chrome.contextMenus.remove("va-settings", () => {
+    void chrome.runtime.lastError;
+    chrome.contextMenus.create({ id: "va-settings", title: "设置", contexts: ["action"] });
+  });
+  // 第一次安装：打开首次使用引导
   if (details && details.reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") }).catch(() => {});
   const tabs = await chrome.tabs.query({ url: ["https://www.bilibili.com/video/*", "https://www.bilibili.com/list/*", "https://www.bilibili.com/bangumi/play/*"] }).catch(() => []);
   for (const t of tabs) {
     chrome.scripting.insertCSS({ target: { tabId: t.id }, files: ["content.css"] }).catch(() => {});
-    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["content.js"] }).catch(() => {});
+    chrome.scripting.executeScript({ target: { tabId: t.id }, files: ["keyname.js", "content.js"] }).catch(() => {});
   }
+});
+
+chrome.contextMenus.onClicked.addListener(info => {
+  if (info.menuItemId === "va-settings") chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
 });
 
 // 由仍持有麦克风的 offscreen 页核对归属，后台休眠再唤醒也能释放。关页时不新建文档。
@@ -61,7 +74,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       if (tabId == null || typeof msg.id !== "string" || !msg.id) return { error: "invalid-session" };
       const res = await toOffscreen({ type: msg.type.slice(4), id: msg.id, speech: msg.speech,
         tabId, documentId: sender.documentId });
-      if (res && res.error === "NotAllowedError") {
+      if (msg.type === "rec-start" && msg.speech !== false && res?.error === "NotAllowedError") {
         chrome.tabs.create({ url: chrome.runtime.getURL("setup.html") });
       }
       return res;
@@ -77,7 +90,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "submit") return submit(msg.key, msg.id, msg.force);
     if (msg.type === "ann-add") return addAnn(msg.key, msg.ann);
     if (msg.type === "ann-delete") return deleteAnn(msg.key, msg.id);
-    if (msg.type === "stat") { const { e, t, ...rest } = msg.ev || {}; return e ? Stats.log(String(e), rest) : null; }
+    if (msg.type === "merge-subject") return mergeSubject(msg.ids, msg.subject);
+    if (msg.type === "stat") { const { e, t, ...rest } = msg.ev || {}; return e ? logUsage(String(e), rest) : null; }
     if (msg.type === "ann-transcript") {
       const a = await updateAnn(msg.key, msg.id, x => {
         x.voice = x.voice || { audio_id: null, seconds: null, transcript: null };
@@ -90,8 +104,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       for (const s of msg.items || []) {
         let fresh = false;
         await updateAnn(msg.key, s.id, x => { x.status = s.status; x.error = s.error || null; if (s.card) { fresh = !x.card; x.card = s.card; if (fresh) x.card_at = Date.now(); } });
-        if (fresh) Stats.log("card_done", { k: msg.key, id: s.id, local: true });
-        else if (s.status === "failed") Stats.log("card_fail", { k: msg.key, id: s.id, status: "failed", err: String(s.error || "").slice(0, 120) });
+        if (fresh) logUsage("card_done", { k: msg.key, id: s.id, local: true });
+        else if (s.status === "failed") logUsage("card_fail", { k: msg.key, id: s.id, status: "failed", err: String(s.error || "").slice(0, 120) });
       }
       return { ok: true };
     }
@@ -100,7 +114,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "test-llm") return testLLM();
     if (msg.type === "restore") return restoreBackup(msg.storage);
     if (msg.type === "classify-subjects") return classifySubjects(msg.courses, msg.existing);
-    if (msg.type === "open-options") return chrome.runtime.openOptionsPage();
+    if (msg.type === "offer-api" || msg.type === "open-api") {
+      const { llm, apiIntroSeen } = await chrome.storage.local.get(["llm", "apiIntroSeen"]);
+      if ((msg.type === "offer-api" && apiIntroSeen) || llm?.apiKey || llm?.mode === "local") return;
+      const a = await getAnn(msg.key, msg.id);
+      if (!a || a.card) return;
+      const params = new URLSearchParams({ video: msg.key, note: msg.id });
+      await chrome.tabs.create({ url: chrome.runtime.getURL("options.html") + "#" + params,
+        openerTabId: sender.tab.id, windowId: sender.tab.windowId });
+      await chrome.storage.local.set({ apiIntroSeen: true });
+      return { ok: true };
+    }
+    if (msg.type === "open-options") return chrome.tabs.create({ url: chrome.runtime.getURL("options.html") });
     if (msg.type === "stats-clear") return Stats.clear().then(() => ({ ok: true }));
     if (msg.type === "open-stats") return chrome.tabs.create({ url: chrome.runtime.getURL("stats.html") });
     if (msg.type === "delete-audio") return toOffscreen({ type: "delete", id: msg.id });
@@ -205,7 +230,7 @@ async function deleteAnn(key, id) {
     const cur = all.filter(x => x.id !== id);
     await chrome.storage.local.set({ [k]: cur });
     await chrome.storage.local.remove([shotKey(id), "frames:" + id]);
-    if (gone) Stats.log("card_delete", { k: key, id, had_card: !!gone.card, card_title: gone.card?.title || "",
+    if (gone) logUsage("card_delete", { k: key, id, had_card: !!gone.card, card_title: gone.card?.title || "",
       said: (gone.voice?.transcript || "").slice(0, 60), title: gone.video?.title || "",
       age: gone.card_at ? Date.now() - gone.card_at : null });
     return { ok: true };
@@ -251,6 +276,64 @@ async function restoreBackup(storage) {
 }
 // 口述文字或时间段变了才需要重新生成
 const fingerprint = a => JSON.stringify([a.voice?.transcript || "", a.start, a.end]);
+const courseRoutes = new Map();
+async function mergeSubject(ids, subject) {
+  const target = CourseClassifier.subjectFromTitle(subject);
+  if (!target || !Array.isArray(ids) || ids.length < 1) return { error: "学科或课程编号无效" };
+  const wanted = new Set(ids);
+  const all = await getPrefixed("ann:");
+  let count = 0;
+  for (const [k, items] of Object.entries(all)) {
+    if (!Array.isArray(items)) continue;
+    for (const a of items) {
+      const id = a.course?.id || a.video?.bvid || k.slice(4);
+      if (!wanted.has(id)) continue;
+      await updateAnn(k.slice(4), a.id, x => {
+        if ((x.course?.id || x.video?.bvid || k.slice(4)) !== id) return;
+        x.previous_course = x.previous_course || x.course || null;
+        x.course = { ...target };
+        if (x.card) x.card.course_id = target.id;
+      });
+      if (a.video?.bvid) await chrome.storage.local.set({ ["course-manual:" + a.video.bvid]: target });
+      count++;
+    }
+  }
+  return { ok: true, count };
+}
+async function routeCourse(key, ann, settings, signal) {
+  const bvid = ann.video?.bvid;
+  if (bvid) {
+    const manual = (await chrome.storage.local.get("course-manual:" + bvid))["course-manual:" + bvid];
+    if (manual?.id) return await updateAnn(key, ann.id, a => { a.course = manual; }) || ann;
+  }
+  // B站已经明确提供合集时，直接使用其合集编号。
+  if (!bvid || ["bilibili-season", "bilibili-multipart"].includes(ann.video?.course_source || ann.course?.source)) return ann;
+  const obvious = CourseClassifier.obviousSubject(ann);
+  if (obvious) return await updateAnn(key, ann.id, a => { a.course = obvious; }) || ann;
+  if (!settings.apiKey) return ann;
+  const cacheKey = "course-route:v2:" + bvid;
+  if (!courseRoutes.has(bvid)) {
+    const job = (async () => {
+      const cached = (await chrome.storage.local.get(cacheKey))[cacheKey];
+      if (cached?.course?.id) return cached;
+      const all = await getPrefixed("ann:");
+      const decision = await CourseClassifier.classify(ann, all, settings, signal);
+      await chrome.storage.local.set({ [cacheKey]: { ...decision, at: new Date().toISOString() } });
+      return decision;
+    })();
+    courseRoutes.set(bvid, job);
+    job.finally(() => courseRoutes.delete(bvid)).catch(() => {});
+  }
+  try {
+    const decision = await courseRoutes.get(bvid);
+    const updated = await updateAnn(key, ann.id, a => { a.course = { ...decision.course }; });
+    return updated || ann;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    console.warn("[口述标注] 课程归类失败，暂按原课程保存", e);
+    return ann; // 失败不写缓存，下次可以重试。
+  }
+}
 
 const waiting = [];          // [{ key, id }]
 const running = new Map();   // id → AbortController
@@ -261,8 +344,7 @@ async function submit(key, id, force = false) {
   const a = await getAnn(key, id);
   if (!a) return { error: "not-found" };
   if (!s.apiKey) {
-    await updateAnn(key, id, { status: "nokey", error: "还没填 API Key" });
-    Stats.log("card_fail", { k: key, id, status: "nokey" });
+    await updateAnn(key, id, { status: "nokey", error: null });
     return { status: "nokey" };
   }
   if (!force && a.card && a.card_fp === fingerprint(a) && a.status === "done") return { status: "done" };
@@ -287,8 +369,9 @@ async function run({ key, id }) {
   running.set(id, job);
   try {
     const s = await llmSettings();
-    const a = await getAnn(key, id);
+    let a = await getAnn(key, id);
     if (!a) return;
+    a = await routeCourse(key, a, s, ctrl.signal);
     const fp = job.fp = fingerprint(a);
     const t0 = Date.now();
     await updateAnn(key, id, { status: "processing", error: null });
@@ -297,11 +380,11 @@ async function run({ key, id }) {
     if (!now) return;
     if (fingerprint(now) !== fp) { waiting.push({ key, id }); return; } // 生成期间你改了文字：这张作废，重来
     await updateAnn(key, id, { status: "done", error: null, card, card_fp: fp, card_at: Date.now() });
-    Stats.log("card_done", { k: key, id, ms: Date.now() - t0 });
+    logUsage("card_done", { k: key, id, ms: Date.now() - t0 });
   } catch (e) {
     if (ctrl.signal.aborted) { if (!waiting.some(j => j.id === id)) waiting.push({ key, id }); return; } // 改了文字被中止：重来
     await updateAnn(key, id, { status: "failed", error: e.message || String(e) });
-    Stats.log("card_fail", { k: key, id, status: "failed", err: String(e.message || e).slice(0, 120) });
+    logUsage("card_fail", { k: key, id, status: "failed", err: String(e.message || e).slice(0, 120) });
   } finally {
     running.delete(id);
     pump();
@@ -377,29 +460,21 @@ async function submitLocal(key, id) {
     });
     const res = await r.json();
     await updateAnn(key, id, { status: res.status, error: res.error || null, ...(res.card ? { card: res.card, card_at: Date.now() } : {}) });
-    if (res.card) Stats.log("card_done", { k: key, id, local: true });
+    if (res.card) logUsage("card_done", { k: key, id, local: true });
     return res;
   } catch (e) {
     await updateAnn(key, id, { status: "offline", error: "连不上本机卡片后台（127.0.0.1:8766）" });
-    Stats.log("card_fail", { k: key, id, status: "offline" });
+    logUsage("card_fail", { k: key, id, status: "offline" });
     return { error: "offline" };
   }
 }
 
-// 刚填上 API Key：把之前因为没 Key 卡住的标注补上
-chrome.storage.onChanged.addListener(async ch => {
-  if (!ch.llm || !ch.llm.newValue?.apiKey || ch.llm.oldValue?.apiKey === ch.llm.newValue.apiKey) return;
-  const all = await getPrefixed("ann:");
-  for (const [k, items] of Object.entries(all)) {
-    if (k.startsWith("ann:")) for (const a of items) if (a.status === "nokey") submit(k.slice(4), a.id, true);
-  }
-});
-
-// ---------- 工具栏图标角标：有失败或没填 Key 的标注时显示红色数字，都好了就清空 ----------
+// 旧标注由用户在侧栏逐条生成，保存密钥不触发批量上传。
+// ---------- 工具栏图标角标：有失败 的标注时显示红色数字，都好了就清空 ----------
 let badgeTimer = null;
 const BADGE_WINDOW_MS = 24 * 3600 * 1000; // 只算最近 24 小时的，老的失败不一直挂着
 const annTime = a => (a.created_at && Date.parse(a.created_at)) || parseInt(String(a.id || "").replace(/^ann_/, ""), 36) || 0;
-const BAD_STATUS = ["failed", "nokey", "offline"];
+const BAD_STATUS = ["failed", "offline"];
 const badByKey = new Map(); // ann:<视频> → 最近 24 小时没出卡的 id 和时间
 let badgeLoaded = null;
 function noteBad(k, items) {
@@ -415,16 +490,18 @@ async function updateBadge() {
   for (const ts of badByKey.values()) bad += ts.filter(t => t >= since).length;
   await chrome.action.setBadgeBackgroundColor({ color: "#e0245e" });
   await chrome.action.setBadgeText({ text: bad ? String(bad) : "" });
-  await chrome.action.setTitle({ title: bad ? `口述标注：最近 24 小时有 ${bad} 条卡片没生成出来（没填 Key 或出错），点开列表看看` : await idleTitle() });
+  await chrome.action.setTitle({ title: bad ? `口述标注：最近 24 小时有 ${bad} 条卡片没生成出来，点开列表看看` : await idleTitle() });
 }
 // 图标提示里的按键名：Mac 右 Option / Option+B，Windows 右 Alt（或设置的左 Ctrl+Win）/ Alt+B
 let isMac = null;
 async function idleTitle() {
   if (isMac === null) isMac = await chrome.runtime.getPlatformInfo().then(i => i.os === "mac").catch(() => true);
   const { triggerKey, stt } = (await chrome.storage.local.get("settings")).settings || {};
-  const action = stt === "type" ? "打字标注" : stt === "ime" ? "用输入法口述" : "开始口述";
+  const action = stt === "ime" ? "用输入法口述" : "开始口述";
   const alt = isMac ? "Option" : "Alt";
-  return `口述标注：点${triggerKey === "ctrlWin" ? "左 Ctrl+Win" : "右 " + alt} ${action}，${alt}+L 标注列表，${alt}+B 跳回`;
+  const key = VAKey.label(triggerKey);
+  const tip = triggerKey === "off" ? "点击快捷语标记" : `单按${key}${action}，按住加 1/2/3 标记`;
+  return `口述标注：${tip}，${alt}+L 标注列表，${alt}+B 跳回`;
 }
 chrome.storage.onChanged.addListener(ch => {
   if (ch.settings) updateBadge().catch(() => {}); // 换了口述键：图标提示跟着改

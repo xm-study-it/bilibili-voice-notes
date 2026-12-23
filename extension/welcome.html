@@ -1,66 +1,25 @@
-<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>口述标注 · 首次使用</title>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>口述标注 · 记下第一条</title>
 <style>
-  body { font: 15px -apple-system, "PingFang SC", sans-serif; max-width: 600px; margin: 48px auto; color: #222; line-height: 1.7; }
-  h1 { font-size: 22px; margin-bottom: 4px; } .hint { color: #888; font-size: 13px; }
-  .step { border: 1px solid #e3e5e7; border-radius: 12px; padding: 14px 18px; margin-top: 18px; }
-  .step h2 { font-size: 16px; margin: 0; display: flex; gap: 10px; align-items: center; }
-  .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #ccc; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; color: #fff; flex: none; }
-  .step.ok { border-color: #8fd19e; background: #f6fff8; }
-  .step.ok .tick { background: #2fb350; border-color: #2fb350; }
-  .step.ok .tick::after { content: "✓"; }
-  .help { color: #555; font-size: 13px; margin: 6px 0 8px 32px; }
-  .body { margin-left: 32px; }
-  textarea, input { font: inherit; width: 100%; box-sizing: border-box; padding: 7px 10px; border: 1px solid #ddd; border-radius: 8px; }
-  textarea { height: 56px; resize: none; }
-  button { font: inherit; padding: 7px 16px; border: 0; border-radius: 8px; background: #00a1d6; color: #fff; cursor: pointer; }
-  button.sec { background: #f1f2f3; color: #222; }
-  .row { display: flex; gap: 8px; margin-top: 8px; } .row input { flex: 1; }
-  .st { font-size: 13px; margin-top: 6px; min-height: 1.4em; }
-  .skip { font-size: 12px; color: #999; cursor: pointer; text-decoration: underline; background: none; padding: 0; margin-left: 6px; }
-  #done { display: none; margin-top: 24px; padding: 14px 18px; border-radius: 12px; background: #eaf7ff; }
-  #done.on { display: block; }
-  a { color: #00a1d6; }
-</style></head>
-<body>
-  <h1>口述标注 · 首次使用检查</h1>
-  <div class="hint">三步检查，每一步通过会自动打勾。以后可以在插件设置里重新打开这页。</div>
-
-  <div class="step" id="s-ime">
-    <h2><span class="tick"></span>1. 选择语音转文字方式</h2>
-    <div class="help">默认使用 Chrome 语音识别，无需安装语音输入法。首次口述时请允许麦克风，识别服务可能需要联网。</div>
-    <div class="body">
-      <button id="useChrome">使用 Chrome 识别</button>
-      <details><summary>使用已有语音输入法（可选）</summary>
-        <textarea id="imeBox" placeholder="切到语音输入法，说一句“你好”"></textarea>
-      </details>
-      <div class="st" id="imeSt"></div>
-      <button id="useTyping" class="sec">使用打字标注</button>
-      <div class="st">无需语音输入法。按口述键暂停视频，写完保存后继续播放。</div>
-    </div>
-  </div>
-
-  <div class="step" id="s-alt">
-    <h2><span class="tick"></span><span>2. 确认口述操作方式</span></h2>
-    <div class="help">在视频页点击右上角口述状态栏开始和结束。也可以使用插件快捷键 <b><span data-key>右 Option</span></b>，按一下试试。</div>
-    <div class="help" id="winHelp" hidden>插件快捷键可选
-      <select id="trigger"><option value="altRight">右 Alt</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
-    <div class="body"><div class="st" id="altSt">等你按<span data-key>右 Option</span>…</div><button id="useClick" class="sec">使用点击操作</button></div>
-  </div>
-
-  <div class="step" id="s-key">
-    <h2><span class="tick"></span>3. 填 DeepSeek API Key（生成学习卡片时需要）</h2>
-    <div class="help">只录音或打字标注可以跳过这步，直接打开 B 站视频页。到 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">platform.deepseek.com 的 API keys 页</a> 登录、点“创建 API key”，复制 sk- 开头的那串，并在“充值”页充一点钱。Key 只存在这个浏览器里。</div>
-    <div class="body">
-      <div class="row"><input id="key" type="password" placeholder="sk-…" autocomplete="off"><button id="check">验证并保存</button></div>
-      <div class="st" id="keySt"></div>
-    </div>
-  </div>
-
-  <div id="done">
-    ✅ 都准备好了。打开一个B站视频课，点击口述状态栏试试。使用语音时，浏览器可能会问麦克风权限。
-    <div class="row"><button id="go-bili">去 B 站</button><button id="close-page" class="sec">关闭此页</button></div>
-  </div>
-  <script src="keyname.js"></script>
-  <script src="welcome.js"></script>
-</body></html>
+*{box-sizing:border-box}body{margin:0;background:#f5f8fb;color:#182f40;font:16px/1.7 -apple-system,"PingFang SC",sans-serif}
+main{width:min(540px,92%);margin:clamp(32px,10vh,110px) auto}header{display:flex;align-items:center;gap:10px;font-weight:600}
+h1{font-size:clamp(26px,5vw,36px);line-height:1.35;margin:32px 0 12px;letter-spacing:-.5px}p{margin:0;color:#536677}
+section{margin:26px 0;padding:22px;background:white;border:1px solid #dce7ee;border-radius:18px;box-shadow:0 6px 22px #1d546909}
+time{color:#007ca8;font-variant-numeric:tabular-nums;font-weight:600}small{color:#597282;font-size:13px}section p{color:#182f40;font-size:19px;margin:8px 0 18px}section div{height:4px;border-radius:6px;background:linear-gradient(to right,#00a1d6 32%,#e6edf1 32%)}
+a{color:#007ca8}#go-bili{display:block;text-align:center;background:#007fa9;color:white;text-decoration:none;font-weight:600;border-radius:12px;padding:13px}
+#go-bili:hover{background:#006e94}footer{font-size:13px;color:#566c7b;margin-top:16px}details{margin-top:18px}summary{cursor:pointer;font-size:14px}details p{font-size:14px;margin:8px 0}
+</style></head><body><main>
+<header><img src="icons/icon48.png" width="34" height="34" alt="">口述标注</header>
+<h1>看到不懂的地方，随手记下来</h1>
+<p>打开 B 站视频，看到没跟上的地方，点一下「没听懂」。视频继续播放。课后点「看详情」，就能跳回来。</p>
+<section><time>快捷标记</time>　<small>按住右 Option（Windows 右 Alt）</small>
+<p>1　没听懂　　2　举个例子　　3　记重点</p>
+<small>单按一次开始口述，再按一次保存。<a href="options.html">自定义按键和短语</a></small></section>
+<a id="go-bili" href="https://www.bilibili.com/">去 B 站记第一条 →</a>
+<footer>标记不需要麦克风、额外输入法或账号配置。使用 Chrome 语音识别时，音频可能发送给浏览器的识别服务。</footer>
+<details><summary>快捷键、听写和学习卡片</summary>
+<p>按 Option + L（Windows Alt + L）查看标注，点击时间回看视频。</p>
+<p>习惯用语音输入法？点「写一句」，在输入框里按你平时用的听写键。也可以在标注列表顶部设置快捷键的输入方式。</p>
+<p>想把标注整理成学习卡片时，点标注下方的「生成学习卡片」，再配置模型。</p></details>
+</main></body></html>

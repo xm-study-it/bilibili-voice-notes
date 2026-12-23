@@ -4,7 +4,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 
 // 把完整的内容脚本接到模拟 DOM，按真实消息和点击顺序触发异步保存。
-const source = fs.readFileSync(new URL("../extension/content.js", import.meta.url), "utf8");
+const source = fs.readFileSync(new URL("../extension/keyname.js", import.meta.url), "utf8") + "\n" + fs.readFileSync(new URL("../extension/content.js", import.meta.url), "utf8");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const original = "https://www.bilibili.com/video/BVOne?p=1";
 function element() {
@@ -16,7 +16,12 @@ function element() {
       if (!children.has(key)) children.set(key, element());
       return children.get(key);
     },
-    appendChild(child) { child.parentNode = el; children.set("#" + child.id, child); },
+    buttons: [],
+    appendChild(child) {
+      child.parentNode = el;
+      children.set("#" + child.id, child);
+      if (child.type === "button") el.buttons.push(child);
+    },
     getContext: () => ({ drawImage() {} }), toDataURL: () => "data:image/jpeg;base64,AA==",
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 340, height: 400 }),
   });
@@ -189,4 +194,63 @@ for (const ok of [true, false]) {
   confirm({ ok }); await flush();
   assert.equal(c.location.href, ok ? next + "?t=12" : original);
 }
-console.log("标注保存、切分 P、会话隔离和异常恢复：10 项通过");
+{
+  const c = await setup({ "rec-stop": m => ({ ok: true, id: m.id, transcript: "迟到的识别结果" }) });
+  c.mini.querySelector("#va-mini-say").dispatchEvent(new Event("click"));
+  await flush();
+  const id = c.select("rec-start")[0].id;
+  const box = c.body.querySelector("#va-typing");
+  const input = box.querySelector("textarea");
+  c.receive({ type: "speech-live", id, interim: "第一句" });
+  assert.equal(input.value, "第一句");
+  input.value = "我修改过的文字";
+  input.dispatchEvent(new Event("input"));
+  c.receive({ type: "speech-live", id, final: "新的识别结果" });
+  assert.equal(input.value, "我修改过的文字");
+  box.querySelector(".save").onclick();
+  await flush();
+  const { voice } = c.select("ann-add")[0].ann;
+  assert.equal(voice.transcript, "我修改过的文字");
+  assert.equal(voice.audio_id, id);
+}
+{
+  const c = await setup({ "rec-start": () => ({ error: "NotAllowedError" }) });
+  c.mini.querySelector("#va-mini-say").dispatchEvent(new Event("click"));
+  await flush();
+  const box = c.body.querySelector("#va-typing");
+  const input = box.querySelector("textarea");
+  input.value = "没有权限也能写";
+  input.dispatchEvent(new Event("input"));
+  box.querySelector(".save").onclick();
+  await flush();
+  const { voice, start } = c.select("ann-add")[0].ann;
+  assert.equal(voice.audio_id, null);
+  assert.equal(voice.transcript, "没有权限也能写");
+  assert.equal(start, 12);
+  assert.equal(c.v.paused, false);
+}
+{
+  const c = await setup();
+  c.v.currentTime = 300;
+  const button = c.mini.querySelector(".va-quick").buttons.find(b => b.textContent === "记重点");
+  button.onclick(new Event("click"));
+  c.v.currentTime = 304;
+  c.location.href = original.replace("p=1", "p=2");
+  await flush();
+  const { ann } = c.select("ann-add")[0];
+  assert.equal(ann.start, 300);
+  assert.equal(ann.end, 300);
+  assert.equal(ann.video.url, original);
+  assert.equal(ann.voice.transcript, "这里是重点，请帮我总结一下。");
+  assert.equal(c.select("rec-start").length, 0);
+  assert.equal(c.select("submit")[0].id, ann.id);
+  assert.equal(c.v.paused, false);
+}
+{
+  const c = await setup({ "ann-add": () => ({ error: "空间不足" }) });
+  c.mini.querySelector(".va-quick").buttons[0].onclick(new Event("click"));
+  await flush();
+  assert.match(c.status(), /标记失败.*空间不足/);
+  assert.equal(c.select("submit").length, 0);
+}
+console.log("标注保存、快捷标记、切分 P、会话隔离、手动编辑与异常恢复：14 项通过");

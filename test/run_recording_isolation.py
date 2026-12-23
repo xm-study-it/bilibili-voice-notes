@@ -13,7 +13,7 @@ BASE = "https://www.bilibili.com/video/"
 async def fixture(route):
     if route.request.url.startswith(BASE):
         await route.fulfill(content_type="text/html", body="""<!doctype html>
-          <title>测试课</title><video muted autoplay></video>
+          <meta charset="utf-8"><title>测试课</title><video muted autoplay></video>
           <script>
             const c=document.createElement('canvas');
             document.querySelector('video').srcObject=c.captureStream(10);
@@ -75,7 +75,9 @@ async def run(ctx):
     other = "draft:0:other:other"
     await sw.evaluate("items=>chrome.storage.local.set(items)", {
         prefix+":interrupted":sample, other:{**sample, "id":"other"}})
-    await sw.evaluate("tabId=>chrome.scripting.executeScript({target:{tabId},files:['content.js']})",tb)
+    # 模拟更新后新扩展的隔离世界，不继承旧的运行时引用。
+    await sw.evaluate("tabId=>chrome.scripting.executeScript({target:{tabId},func:()=>{delete globalThis.vaActiveRuntime}})",tb)
+    await sw.evaluate("tabId=>chrome.scripting.executeScript({target:{tabId},files:['keyname.js','content.js']})",tb)
     for _ in range(50):
         data = await sw.evaluate("chrome.storage.local.get(null)")
         if prefix+":interrupted" not in data:

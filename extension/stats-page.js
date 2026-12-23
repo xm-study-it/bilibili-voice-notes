@@ -35,7 +35,7 @@ async function render() {
     <h3>卡片</h3>
     <table class="kv">
       ${row("生成出来", s.cardsDone)}
-      ${row("出卡失败", s.failedCards, s.cardFails ? `共失败 ${s.cardFails} 次（含没填 Key、断网），点重新生成 ${s.retries} 次` : "")}
+      ${row("出卡失败", s.failedCards, s.cardFails ? `共失败 ${s.cardFails} 次，点重新生成 ${s.retries} 次` : "")}
       ${row("看过", s.viewed + pct(s.viewed, s.cardsDone), "在侧栏里停留看过的张数")}
       ${row("点开过", s.opened + pct(s.opened, s.cardsDone), "点“看详情”、展开或看答案")}
       ${row("回看", s.revisited + pct(s.revisited, s.cardsDone), "生成 10 分钟以后又看过的张数")}

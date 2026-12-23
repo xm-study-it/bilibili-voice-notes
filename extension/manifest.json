@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "口述标注（B站原型）",
-  "version": "0.1.1",
-  "description": "B站视频口述标注：口述时暂停，结束后继续播放，支持截图、字幕和学习卡片。",
+  "version": "0.1.5",
+  "description": "B站视频口述标注：口述时暂停，结束后继续播放；首页查看已标注视频并跳转，支持截图、字幕和学习卡片。",
   "permissions": [
     "storage",
+    "contextMenus",
     "unlimitedStorage",
     "offscreen",
     "scripting"
@@ -22,11 +23,23 @@
   "content_scripts": [
     {
       "matches": [
+        "https://www.bilibili.com/*",
+        "https://search.bilibili.com/*"
+      ],
+      "js": [
+        "course-classifier.js",
+        "homepage.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "https://www.bilibili.com/video/*",
         "https://www.bilibili.com/list/*",
         "https://www.bilibili.com/bangumi/play/*"
       ],
       "js": [
+        "keyname.js",
         "content.js"
       ],
       "css": [
@@ -72,10 +85,6 @@
     "https://*/*",
     "http://*/*"
   ],
-  "options_ui": {
-    "page": "options.html",
-    "open_in_tab": true
-  },
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

@@ -1,6 +1,9 @@
 // 口述标注 · B站视频页。口述时暂停，保存后恢复原播放状态。
 // 支持 Chrome 语音识别、输入法和手动打字。Alt+L 标注列表，Alt+B 跳回原位置。
 (() => {
+  // 安装时的补注入可能与 manifest 同时执行。同一有效扩展上下文只绑定一次。
+  if (globalThis.vaActiveRuntime?.id) return;
+  globalThis.vaActiveRuntime = chrome.runtime;
   const RATE_DURING = 0; // 口述时暂停
   const LOOK_BACK = 3;       // 跳到标注时往前多留几秒
   const CTX_BEFORE = 30, CTX_AFTER = 10; // 标注前后取多少秒字幕
@@ -24,7 +27,7 @@
   document.documentElement.style.removeProperty("--va-dock-width");
   // 小面板 / 侧栏的位置和大小（见下面“可拖动、可拉伸”一节）；放在最前面，免得启动时还没声明就被用到
   const LAYOUT_KEY = "layout";
-  const LIM = { mini: { minW: 160, maxW: 640, minH: 40, maxH: 600 }, panel: { minW: 320, maxW: 1000, minH: 300, maxH: 5000 } };
+  const LIM = { mini: { minW: 244, maxW: 640, minH: 110, maxH: 600 }, panel: { minW: 320, maxW: 1000, minH: 300, maxH: 5000 } };
   let layout = {}, justDragged = false, drag = null;
 
   // ---------- 工具 ----------
@@ -82,6 +85,9 @@
           // UP 主和分区：导出时按学科归并课程要用（不同 UP 主讲的同一门课进同一个文件夹）
           m.course.uploader = j.data.owner?.name || null;
           m.course.tname = j.data.tname || null;
+          m.description = String(j.data.desc || "").slice(0, 800);
+          m.uploader = j.data.owner?.name || "";
+          m.part = page.part || "";
         }
       } catch (e) { console.warn("[口述标注] 读视频信息失败", e); }
     }
@@ -222,7 +228,8 @@
     if (!recording) return;
     const secs = Math.round((Date.now() - recording.t0) / 1000);
     updatePreview();
-    if (secs >= MAX_SECONDS) stopRecord();
+    if (recording.micOk && !recording.liveText && secs >= 6 && recording.stt === "chrome" && !recording.box) showVoiceEditor(recording);
+    if (secs >= MAX_SECONDS && (recording.micOk || !recording.micError)) stopRecord();
   }
 
   // 只用来“结束”：Esc、点提示条、停字自动结束、超时。不受半秒限制（刚开始就想停也要能停）
@@ -231,12 +238,12 @@
     lastToggle = 0;
     toggleRecord();
   }
-  async function toggleRecord(arm) {
+  async function toggleRecord(arm, guided = false) {
     // chrome.commands 和页面里的按键监听可能同时触发：半秒内只算一次
     if (Date.now() - lastToggle < 500) return;
     lastToggle = Date.now();
     if (!alive()) { orphaned(); return; }
-    try { await toggleRecordInner(arm); }
+    try { await toggleRecordInner(arm, guided); }
     catch (e) {
       console.warn("[口述标注]", e);
       if (!alive()) orphaned();
@@ -264,13 +271,13 @@
     let previous;
     const save = () => {
       if (!alive() || recording !== r) { clearInterval(r.draftTimer); return; }
-      const text = (entry.source === "ime" ? imeTa?.value : r.liveText)?.trim() || "";
+      const text = (r.edited ? r.editor.value : entry.source === "ime" ? imeTa?.value : r.liveText)?.trim() || "";
       if (text === previous) return;
       previous = text;
       const end = currentKey().key === r.key ? r.video.currentTime : r.start;
       draftPrefix.then(prefix => {
         if (prefix && alive() && recording === r)
-          return chrome.storage.local.set({ [prefix + r.id]: { ...entry, text, end } });
+          return chrome.storage.local.set({ [prefix + r.id]: { ...entry, text, end, source: r.edited ? "typed" : entry.source } });
       }).catch(() => { previous = undefined; });
     };
     save();
@@ -290,6 +297,7 @@
     clearTimeout(idleTimer);
     restore(r);
     clearInterval(r?.draftTimer);
+    r?.box?.remove();
     imeBox?.remove(); imeBox = imeTa = null;
     panel?.remove(); panel = null;
     panelHandles?.remove(); panelHandles = null;
@@ -300,79 +308,54 @@
   }
   setInterval(() => { if (!alive()) orphaned(); }, 1000);
 
-  // 页面上的按键：右 Option 跟着豆包开始/结束；Esc 结束口述
+  let stt = "chrome", idleMs = 3500, catchUpOn = true, debugKeys = false;
+  let triggerKey = "altRight", quickPhrases = VAKey.phrases();
+  const keyLabel = () => VAKey.label(triggerKey);
+  const END_AFTER_TAP_MS = 1000;
+  const resetTrigger = VAKey.bind({
+    trigger: () => triggerKey,
+    ime: () => stt === "ime",
+    active: e => {
+      if (!alive() || typing || !video()) return false;
+      const target = e.composedPath()[0];
+      return target === imeTa || (!isEditable(target) && !isEditable(deepActive()) &&
+        !target.closest?.('[role="textbox"],[contenteditable="true"]'));
+    },
+    begin: () => {
+      if (debugKeys) console.log("[口述标注] 按下", keyLabel());
+      if (!recording) armFromKey();
+    },
+    cancel: disarm,
+    mark: index => {
+      if (armed && armed.key === currentKey().key) quickMark(index, armed);
+    },
+    speak: () => {
+      if (recording) {
+        if (recording.stt === "ime") endSoon(); else stopRecord();
+      } else if (armed) startFromArm();
+    }
+  });
   window.addEventListener("keydown", e => {
-    if (typing) return; // 编辑文字时不转发给播放器
-    onKey("down", e.key, e.repeat, e.code, e.ctrlKey, e.metaKey);
-    if (e.key === "Escape" && recording) { e.stopPropagation(); stopRecord(); }
+    if (e.key === "Escape" && recording && !e.isComposing && e.target !== recording.editor) {
+      e.stopPropagation(); stopRecord();
+    }
   }, true);
-  window.addEventListener("keyup", e => { if (!typing) onKey("up", e.key, false, e.code, e.ctrlKey, e.metaKey); }, true);
-
-  // ---------- 设置 ----------
-  let stt = "chrome"; // 默认使用插件录音和 Chrome 语音识别
-  let idleMs = 3500, catchUpOn = true, debugKeys = false; // 停多久算说完；说完要不要倒回补听；按键调试日志（设置页可改）
-  // 口述键：右 Option（Mac）/ 右 Alt（Windows，豆包默认）；Windows 豆包也可以改成“左 Ctrl+Win”，设置页里跟着选
-  let triggerKey = "altRight";
-  const keyLabel = () => triggerKey === "ctrlWin" ? "左 Ctrl+Win" : IS_MAC ? "右 Option" : "右 Alt";
   function applySettings(s = {}) {
-    triggerKey = s.triggerKey === "ctrlWin" ? "ctrlWin" : "altRight";
+    const next = VAKey.normalize(s.triggerKey);
+    if (triggerKey !== next || stt !== (s.stt || "chrome")) resetTrigger();
+    if (imeTa && !recording && (next === "off" || s.stt !== "ime") && document.activeElement === imeTa) imeTa.blur();
+    triggerKey = next;
+    quickPhrases = VAKey.phrases(s);
     stt = s.stt || "chrome";
     idleMs = Math.round((Number(s.idleSec) || 3.5) * 1000);
     catchUpOn = s.catchUp !== false;
     debugKeys = !!s.debugKeys;
+    if (mini) { paintQuickButtons(); paintMini(); }
+    pushState();
   }
   chrome.storage.local.get("settings").then(r => applySettings(r.settings)).catch(() => {});
   chrome.storage.onChanged.addListener(ch => { if (ch.settings) applySettings(ch.settings.newValue); });
 
-  // ---------- 右 Option：豆包的语音键 ----------
-  // 右 Option 照样交给豆包（不拦），插件只是跟着它：
-  //   点一下（不到 1.5 秒、中间没按别的键）→ 开始：记下按下那一刻的视频时间和截图，暂停视频
-  //   豆包的字进框 → 角落里实时显示；停 idleMs 没新字 → 自动结束保存
-  //   口述中再点一下（豆包停）→ 最后一次上屏后 1 秒结束
-  //   开始后 8 秒还没出一个字 → 当成误按，取消，不存
-  // Chrome 识别模式下：点一下开始，再点一下结束。
-  const END_AFTER_TAP_MS = 1000;
-  const tap = { downAt: 0, other: false, lastAltDown: 0 };
-  const comboDown = new Set(); // 左 Ctrl+Win 模式下已经按下的那几个键
-  function onKey(kind, key, repeat, code, ctrl, meta) {
-    if (repeat) return;
-    if (debugKeys) console.log(`[口述标注] ${kind} key=${key} code=${code}${recording ? "（口述中）" : ""}`);
-    if (triggerKey === "ctrlWin") {
-      // 两个键都按下 = 口述键按下；松开其中一个 = 口述键松开
-      if (code === "ControlLeft" || code === "MetaLeft") {
-        if (kind === "down") {
-          comboDown.add(code);
-          if (comboDown.size < 2) return;
-        } else {
-          const was = comboDown.size;
-          comboDown.delete(code);
-          if (was < 2) return;
-          comboDown.clear();
-        }
-      } else { if (kind === "down") tap.other = true; return; }
-    } else if (code !== "AltRight") {
-      // Windows 上有些键盘布局的右 Alt 是 AltGr：会先/后跟一个假的左 Ctrl，不算“按了别的键”
-      if (code === "ControlLeft" && Date.now() - tap.lastAltDown < 100) return;
-      // 豆包 Windows 版“按一次 右Alt+空格”开始/结束：右 Alt 按着时的空格也不算别的键
-      if (code === "Space" && tap.downAt) { return; }
-      if (kind === "down") tap.other = true;
-      return;
-    }
-    if (kind === "down") {
-      if (code === "AltRight") tap.lastAltDown = Date.now();
-      tap.downAt = Date.now(); tap.other = false;
-      if (!recording && stt === "ime") armFromKey();
-      return;
-    }
-    const held = Date.now() - tap.downAt;
-    tap.downAt = 0;
-    if (tap.other) { disarm(); return; } // Option+某个键（快捷键）：不是口述
-    // 点一下、或者按住说话再松开（豆包 Windows 版默认长按右 Alt）都算：
-    //   没在口述 → 从按下那一刻开始；按住期间已经出字开始了 → 松开就是说完
-    if (held > 1500 && recording?.stt === "ime") { endSoon(); return; }
-    if (!recording) { if (stt === "ime") { if (armed) startFromArm(); } else toggleRecord(); return; }
-    if (recording.stt === "ime") endSoon(); else stopRecord();
-  }
   // 口述中又点了一下右 Option：豆包停了，等它把最后的字吐完（最后一次上屏后 1 秒）就结束
   function endSoon() {
     if (!recording) return;
@@ -386,7 +369,7 @@
   function armFromKey() {
     const v = video();
     if (!v) return;
-    standby(); // 光标万一不在待命框里，先放进去
+    if (stt === "ime") standby();
     armed = { key: currentKey().key, at: Date.now(), start: v.currentTime, frame: captureFrame(v) };
   }
   function disarm() { armed = null; }
@@ -395,7 +378,7 @@
     armed = null;
     if (!a || a.key !== currentKey().key) return;
     lastToggle = 0;
-    toggleRecord(a);
+    toggleRecord(a, stt === "type");
   }
 
   // ---------- 说完倒回补听 ----------
@@ -427,13 +410,13 @@
 
   // 输入法模式的输入框直接放在B站页面里（不放在右侧栏的 iframe 里）：
   // 跨域 iframe 里的框在真 Chrome 里拿不稳光标，豆包的字会打不进去。
-  // 这个框完全看不见（1px、透明），只用来接住光标和豆包的字；口述状态都显示在右上角的小面板里。
+  // 待命时隐藏接收框，开始听写后显示，避免用户不知道文字去了哪里。
   let imeBox = null, imeTa = null;
   function ensureImeBox() {
     if (!imeBox) {
       imeBox = document.createElement("div");
       imeBox.id = "va-ime";
-      imeBox.innerHTML = '<textarea aria-label="口述标注：豆包的字会进这里" tabindex="-1"></textarea>';
+      imeBox.innerHTML = '<textarea aria-label="口述标注：输入法听写" placeholder="等待听写文字，也可以直接输入…" tabindex="-1"></textarea>';
       imeTa = imeBox.querySelector("textarea");
       imeTa.addEventListener("keydown", standbyKeys);
       // 豆包往框里打字 → 自动开始口述；停一会儿没新字 → 自动结束
@@ -454,28 +437,57 @@
   // 第一行：待命（蓝点=光标在，按右 Option 就能说；灰点=光标不在）/ 口述中 N 秒 / 刚才的提示 / 有几条没出卡 / 正在生成
   // 第二行：最新一张卡的标题（口述中换成豆包已经出的字）
   // “看详情”：打开右侧完整列表，滚到最新那张卡并展开。侧栏开着时小面板收起来。
-  const BAD = ["failed", "nokey", "offline"], BUSY = ["pending", "queued", "processing"];
+  const BAD = ["failed", "offline"], BUSY = ["pending", "queued", "processing"];
   let mini = null, listKey = null, list = [];
   const newCards = new Set(); // 本视频还没点开看过的新卡
+  const quickButtons = [];
+  function paintQuickButtons() {
+    quickButtons.forEach((button, i) => {
+      const phrase = quickPhrases[i];
+      button.textContent = phrase.label;
+      button.dataset.shortcut = triggerKey === "off" ? "" : String(i + 1);
+      button.title = (triggerKey === "off" ? "" : keyLabel() + " + " + (i + 1) + " · ") + phrase.text;
+    });
+  }
   function ensureMini() {
     if (!mini) {
       mini = document.createElement("div");
       mini.id = "va-mini";
-      mini.innerHTML = '<div id="va-mini-s"></div><div id="va-mini-c"></div><button id="va-mini-b" type="button">看详情</button>' +
-        '<button id="va-mini-type" type="button" hidden>改为打字</button>' +
+      mini.innerHTML = '<div id="va-mini-s"></div><div id="va-mini-c"></div>' +
+        '<section class="va-actions va-quick" aria-label="快捷标记"></section>' +
+        '<section class="va-actions"><button id="va-mini-say" type="button">说一句</button>' +
+        '<button id="va-mini-type" type="button">写一句</button><button id="va-mini-b" type="button">看详情</button></section>' +
         '<button id="va-mini-r" type="button" title="回到默认位置和大小">复位</button><i id="va-mini-g" title="拖这里改大小"></i>';
+      const quick = mini.querySelector(".va-quick");
+      quickPhrases.forEach((_, index) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        quickButtons.push(button);
+        button.onclick = e => { e.stopPropagation(); quickMark(index); };
+        quick.appendChild(button);
+      });
+      paintQuickButtons();
       const b = mini.querySelector("#va-mini-b");
       b.addEventListener("mousedown", e => e.preventDefault()); // 不让按钮抢走光标
-      b.addEventListener("click", e => { e.stopPropagation(); openDetails(); });
-      mini.querySelector("#va-mini-type").addEventListener("click", e => {
-        e.stopPropagation();
-        if (recording?.stt !== "ime" || imeTa?.value.trim()) return;
-        const r = recording;
-        cancelRecord("已切换到打字");
-        openTyping(r);
+      b.addEventListener("click", e => { e.stopPropagation(); openDetails(e.isTrusted); });
+      mini.querySelector("#va-mini-say").addEventListener("click", () => {
+        if (recording) return stopRecord();
+        if (typing) return;
+        if (stt === "ime") return openTyping(null, true);
+        toggleRecord(null, true);
+      });
+      mini.querySelector("#va-mini-type").addEventListener("click", () => {
+        if (!recording) return openTyping();
+        if (recording.stt === "ime") {
+          const r = recording;
+          if (imeTa?.value.trim()) return imeTa.focus();
+          cancelRecord("已切换到打字");
+          openTyping(r);
+        } else showVoiceEditor(recording, true);
       });
       mini.querySelector("#va-mini-s").addEventListener("click", () => {
         if (recording) stopRecord();
+        else if (stt === "ime") openTyping(null, true);
         else toggleRecord();
       });
       const r = mini.querySelector("#va-mini-r");
@@ -499,22 +511,23 @@
   function paintMini() {
     if (!mini) return;
     const panelOpen = panel && panel.style.display !== "none";
-    const ready = document.hasFocus() && imeTa && document.activeElement === imeTa;
     const bad = list.filter(a => BAD.includes(a.status));
     const busy = list.filter(a => BUSY.includes(a.status)).length;
     const done = list.filter(a => a.status === "done" && a.card);
     let st, cls;
     if (recording) {
       const secs = Math.round((Date.now() - recording.t0) / 1000);
-      st = `口述中 ${secs} 秒 · ${recording.endRequested ? "马上保存" : "再点" + keyLabel() + " 保存"}`; cls = "rec";
+      st = recording.micError ? "未录音 · 可以打字" : !recording.micOk && recording.stt === "chrome" ? "正在打开麦克风…" : `口述中 ${secs} 秒 · ${recording.endRequested ? "马上保存" : triggerKey === "off" ? "点击保存" : "再点" + keyLabel() + " 保存"}`;
+      cls = recording.micError ? "idle" : "rec";
     } else if (miniMsg) { st = miniMsg; cls = miniMsg.startsWith("⚠️") ? "bad" : "msg"; }
-    else if (bad.length) { st = `${bad.length} 条没出卡${bad.some(a => a.status === "nokey") ? "（没填 API Key）" : ""}`; cls = "bad"; }
+    else if (bad.length) { st = bad.length + " 张卡片生成失败 · 查看详情"; cls = "bad"; }
     else if (busy) { st = `正在生成 ${busy} 张卡…`; cls = "busy"; }
-    else if (stt === "chrome") { st = "点此口述 · 或按" + keyLabel(); cls = "ready"; }
-    else if (stt === "type") { st = "待命 · 点" + keyLabel() + " 打字标注"; cls = "ready"; }
-    else if (ready) { st = "待命 · 点" + keyLabel() + " 说话"; cls = "ready"; }
-    else { st = "光标不在视频页 · 点一下视频"; cls = "idle"; }
-    const last = done[done.length - 1];
+    else {
+      st = triggerKey === "off" ? "点击下方快捷语标记" : keyLabel() + (stt === "ime" ? " 听写" : " 口述") + " · 加 1/2/3 标记";
+      cls = "ready";
+    }
+    const latest = [...newCards].pop();
+    const last = done.find(a => a.id === latest) || done[done.length - 1];
     const warning = miniMsg?.startsWith("⚠️");
     let c = last ? `${newCards.has(last.id) ? "新 · " : ""}${last.card.title || "学习卡片"}` : "";
     if (recording) {
@@ -527,7 +540,15 @@
       z: warning ? "2147483647" : "",
       b: list.length ? `看详情（${list.length}）` : "看详情",
     };
-    mini.querySelector("#va-mini-type").hidden = !(recording?.stt === "ime" && !imeTa?.value.trim());
+    const shortcuts = mini.querySelector(".va-quick");
+    if (shortcuts.hidden !== !!(recording || typing)) shortcuts.hidden = !!(recording || typing);
+    if (recording?.box) renderVoiceEditor(recording);
+    const speak = mini.querySelector("#va-mini-say");
+    const write = mini.querySelector("#va-mini-type");
+    const label = recording ? "保存" : "说一句";
+    if (speak.textContent !== label) speak.textContent = label;
+    if (write.hidden !== !!(recording?.stt === "ime" && imeTa?.value.trim()))
+      write.hidden = !!(recording?.stt === "ime" && imeTa?.value.trim());
     const was = miniShown;
     if (was.el === mini && Object.keys(want).every(k => want[k] === was[k])) return;
     if (was.el !== mini) miniShown = {};
@@ -592,10 +613,18 @@
     const root = document.documentElement, vw = root.clientWidth || innerWidth;
     const width = dockWidth(layout.dockWidth, vw) + "px";
     if (!dockActive || root.style.getPropertyValue("--va-dock-width") !== width) {
+      const entering = !dockActive;
       dockActive = true;
       root.style.setProperty("--va-dock-width", width);
       root.classList.add("va-wide-dock");
       notifyPlayerResize();
+      if (entering) requestAnimationFrame(() => {
+        if (!dockActive || document.fullscreenElement) return;
+        const wrap = document.querySelector("#mirror-vdcon #playerWrap") || document.querySelector("#bilibili-player");
+        if (!wrap) return;
+        const offset = wrap.getBoundingClientRect().top - 92;
+        if (Math.abs(offset) > 4) window.scrollBy({ top: offset, behavior: "smooth" });
+      });
     }
   }
   function syncPanelHandles() {
@@ -609,7 +638,7 @@
       for (const dir of ["n", "s", "e", "w", "nw", "ne", "sw", "se"]) {
         const handle = document.createElement("div");
         handle.dataset.dir = dir;
-        handle.title = "拖动调整详情窗口大小";
+        handle.ariaLabel = "拖动调整详情窗口大小";
         handle.addEventListener("pointerdown", e => beginPanelResize(e, dir));
         panelHandles.appendChild(handle);
       }
@@ -671,7 +700,7 @@
       const h = which === "panel" ? R.h : L.h ? clamp(L.h, lim.minH, Math.max(lim.minH, Math.min(lim.maxH, vh - 8))) : null;
       el.style.width = w + "px";
       el.style.right = clamp(R.r, 0, Math.max(0, vw - w)) + "px";
-      el.style.top = clamp(R.t, 0, Math.max(0, vh - (h || 40))) + "px";
+      el.style.top = clamp(R.t, 0, Math.max(0, vh - (h || 134))) + "px";
       if (h) { el.style.height = h + "px"; el.style.maxHeight = "none"; el.dataset.sized = "1"; }
       else { el.style.removeProperty("height"); el.style.removeProperty("max-height"); delete el.dataset.sized; }
       el.dataset.custom = "1";
@@ -728,11 +757,21 @@
   }
   addEventListener("resize", () => applyLayout());
 
+  let readyGlow;
   function showList(l, before) {
     list = l;
-    if (before) for (const a of l) if (a.status === "done" && before[a.id] !== "done") newCards.add(a.id);
+    // 只有生成任务完成时提示，首次打开、恢复备份和修改标题不提示。
+    const completed = before && l.filter(a => a.status === "done" && a.card && BUSY.includes(before[a.id]));
+    if (completed) for (const a of completed) newCards.add(a.id);
     for (const id of [...newCards]) if (!l.some(a => a.id === id && a.status === "done")) newCards.delete(id);
     paintMini();
+    if (completed?.length && mini && mini.style.display !== "none" && !document.hidden) {
+      readyGlow?.cancel();
+      const glow = { outline: "2px solid #0a84ff", outlineOffset: "-2px" };
+      const clear = { ...glow, outline: "2px solid transparent" };
+      readyGlow = mini.animate([clear, { ...glow, offset: .18 }, { ...glow, offset: .52 }, clear],
+        { duration: 1600, easing: "ease-in-out", id: "va-card-ready" });
+    }
   }
   async function loadList() { // 打开视频、换分 P 时读一次
     const key = currentKey().key;
@@ -742,12 +781,16 @@
     const l = (await chrome.storage.local.get("ann:" + key).catch(() => ({})))["ann:" + key] || [];
     if (listKey === key) showList(l, null);
   }
-  function openDetails() {
+  function openDetails(userClick) {
     const done = list.filter(a => a.status === "done" && a.card);
     const target = [...newCards].pop() || (done[done.length - 1] || list[list.length - 1] || {}).id || null;
     if (target) stat("card_detail", { k: currentKey().key, id: target });
     newCards.clear();
     showCardId = target;
+    // 仅用户主动打开未生成过卡片的标注列表时引导，不打断播放或自动展开。
+    if (userClick && target && !done.length && !recording && !typing) {
+      chrome.runtime.sendMessage({ target: "background", type: "offer-api", key: currentKey().key, id: target }).catch(() => {});
+    }
     togglePanel(true);
     pushState();
     paintMini();
@@ -762,7 +805,7 @@
   });
   let composing = false, idleTimer = null;
   function onImeText(e) {
-    if ((recording?.stt || stt) !== "ime") return;
+    if ((recording?.stt || stt) !== "ime" || (!recording && triggerKey === "off")) return;
     if (!recording && e && e.inputType === "insertFromPaste") { imeTa.value = ""; return; }
     if (!recording) {
       // 没按右 Option（或页面没收到）就冒出来的字：
@@ -825,7 +868,7 @@
     }
     if (!mini && video()) ensureMini();
     if (mini) { if (listKey !== currentKey().key) loadList(); else paintMini(); }
-    if (stt !== "ime" || recording || !video() || !document.hasFocus()) return;
+    if (triggerKey === "off" || stt !== "ime" || typing || recording || !video() || !document.hasFocus()) return;
     const ae = document.activeElement;
     if (ae === imeTa) return;
     if (ae && (ae === panel || ae.tagName === "IFRAME" || isEditable(ae) || isEditable(deepActive()))) return; // 你在别的框里打字，别抢
@@ -885,14 +928,76 @@
     }
   }
 
-  function openTyping(previous = null) {
-    if (typing) return;
+  // 点击口述时始终保留一个可编辑的输入框。用户接管后不再用识别结果覆盖文字。
+  function showVoiceEditor(r, focus = false) {
+    if (recording !== r) return;
+    if (!r.box) {
+      const box = r.box = document.createElement("div");
+      box.id = "va-typing";
+      box.innerHTML = '<div class="va-typing-title"></div><textarea aria-label="口述文字" placeholder="识别文字会显示在这里，也可以直接打字或粘贴"></textarea>' +
+        '<div class="va-hint" role="status"></div><div class="va-typing-actions"><button class="retry" hidden>开始说话</button><span></span><button class="cancel">取消</button><button class="save">保存标注</button></div>';
+      const ta = r.editor = box.querySelector("textarea");
+      ta.value = r.liveText || "";
+      const edit = () => {
+        if (recording !== r) return;
+        clearTimeout(idleTimer);
+        r.edited = true;
+        renderVoiceEditor(r);
+      };
+      ta.addEventListener("compositionstart", edit);
+      ta.addEventListener("input", edit);
+      ta.addEventListener("focus", () => clearTimeout(idleTimer));
+      box.addEventListener("keydown", e => {
+        e.stopPropagation();
+        if (e.isComposing) return;
+        if (e.key === "Escape") { e.preventDefault(); finishRecord(); }
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); finishRecord(); }
+      });
+      box.querySelector(".save").onclick = () => finishRecord();
+      box.querySelector(".cancel").onclick = () => cancelRecord("已取消");
+      box.querySelector(".retry").onclick = () => {
+        if (recording !== r || !r.micError) return;
+        r.micError = null;
+        r.t0 = Date.now();
+        renderVoiceEditor(r);
+        startMicrophone(r);
+      };
+      host().appendChild(box);
+    }
+    renderVoiceEditor(r);
+    if (focus) r.editor.focus({ preventScroll: true });
+  }
+  function renderVoiceEditor(r) {
+    const secs = Math.floor((Date.now() - r.t0) / 1000);
+    const text = r.editor.value.trim();
+    const title = r.micError ? "未录音" : r.micOk ? "正在录音 · " + secs + " 秒" : "正在打开麦克风…";
+    const hint = r.micError ? r.micError + "。可直接打字，或稍后点「开始说话」重试。"
+      : !r.micOk ? "首次使用请允许麦克风。"
+      : r.edited ? "已改为手动编辑，保存时会保留录音。"
+      : r.speechError || (!text && secs >= 6) ? "还没收到文字。可以打字、使用听写键，或只保存录音。"
+      : "说完停顿后自动保存。编辑文字后请手动保存。";
+    const heading = r.box.querySelector(".va-typing-title");
+    const line = fmt(r.start) + "　" + title;
+    if (heading.textContent !== line) heading.textContent = line;
+    const info = r.box.querySelector(".va-hint");
+    if (info.textContent !== hint) info.textContent = hint;
+    r.box.querySelector(".retry").hidden = !r.micError;
+    const save = r.box.querySelector(".save");
+    save.disabled = !text && !r.micOk;
+    const label = !text && r.micOk ? "保存录音" : "保存标注";
+    if (save.textContent !== label) save.textContent = label;
+  }
+
+  function openTyping(previous = null, dictation = false) {
+    if (typing || recording) return;
     const v = video();
     if (!v) return;
     const box = document.createElement("div");
     box.id = "va-typing";
     box.innerHTML = '<div class="va-typing-title">添加学习标注</div><textarea placeholder="写下你的疑问或想法…"></textarea><div class="va-typing-actions"><span>Ctrl / ⌘ + Enter 保存</span><button type="button" class="cancel">取消</button><button type="button" class="save">保存</button></div>';
     const wasPlaying = !v.paused && !v.ended;
+    box.querySelector(".va-typing-title").textContent = dictation ? "请按输入法的听写键，也可直接打字" : "写一句";
+    box.querySelector("textarea").placeholder = "写下疑问，或按你平时用的听写键…";
     typing = { v, key: currentKey().key, url: location.href, start: previous?.start ?? v.currentTime, frame: previous?.frame || captureFrame(v), wasPlaying, box };
     if (wasPlaying) v.pause();
     host().appendChild(box);
@@ -900,6 +1005,8 @@
     box.querySelector(".cancel").onclick = () => closeTyping(false);
     box.querySelector(".save").onclick = () => closeTyping(true);
     box.addEventListener("keydown", e => {
+      e.stopPropagation();
+      if (e.isComposing) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTyping(false); }
       else if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) {
         e.preventDefault(); e.stopPropagation(); closeTyping(true);
@@ -930,23 +1037,24 @@
       const p = t.v.play(); if (p && p.catch) p.catch(() => {});
     }
   }
-  async function toggleRecordInner(arm) {
+  async function toggleRecordInner(arm, guided = false) {
     if (recording) return finishRecord();
     const v = video();
     if (!v) { toast("⚠️ 这个页面上没找到视频"); return; }
     if (!mini) ensureMini();
-    if (stt === "type" || typing) { typing ? closeTyping(true) : openTyping(); return; }
+    if ((!guided && stt === "type") || typing) { typing ? closeTyping(true) : openTyping(); return; }
     endCatchUp("new"); // 还在补听就又开口：先恢复原速
     const id = annotationId();
     // 开始时间和截图都用按下右 Option 那一刻的（没有就用现在）
-    recording = { id, key: currentKey().key, url: location.href, stt, video: v, wasPlaying: !v.paused && !v.ended, start: arm ? arm.start : v.currentTime, rate: v.playbackRate, volume: v.volume, micOk: false,
-      t0: arm ? arm.at : Date.now(), startFrom: arm || stt !== "ime" ? "key" : "text" };
+    recording = { id, key: currentKey().key, url: location.href, stt: guided ? "chrome" : stt, video: v, wasPlaying: !v.paused && !v.ended, start: arm ? arm.start : v.currentTime, rate: v.playbackRate, volume: v.volume, micOk: false,
+      t0: arm ? arm.at : Date.now(), startFrom: arm ? "key" : guided ? "click" : stt !== "ime" ? "key" : "text" };
     stat("rec_start", { k: recording.key, id, from: recording.startFrom });
     recording.metaP = loadMeta();
     recording.subsP = subtitles(); // 提前去拿字幕
     v.pause();
     recording.frame = arm && arm.frame ? arm.frame : captureFrame(v);
-    if (stt === "ime") showImeBox(); // 输入法模式使用页面输入框
+    if (guided) showVoiceEditor(recording);
+    if (recording.stt === "ime") showImeBox(); // 快捷键听写保留原有焦点
     beginDraft(recording);
     tick = setInterval(showRecordingToast, 1000);
     showRecordingToast();
@@ -954,22 +1062,31 @@
     if (!r) return;
     pushState();
     // 输入法模式：按下以后一直没出字，当成误按
-    if (stt === "ime") {
+    if (r.stt === "ime") {
       clearTimeout(noTextTimer);
       noTextTimer = setTimeout(() => {
-        if (recording === r && !(imeTa && imeTa.value.trim()) && !composing) cancelRecord("没收到豆包的字，这次不算");
+        if (recording === r && !(imeTa && imeTa.value.trim()) && !composing) cancelRecord("没有收到听写文字，可点「写一句」继续");
       }, NO_TEXT_CANCEL_MS);
     }
+    await startMicrophone(r);
+  }
+
+  async function startMicrophone(r) {
     const res = await micMessage("rec-start", r, { speech: r.stt !== "ime" });
     if (r !== recording) {
       if (res?.ok) micMessage("rec-cancel", r);
       return;
     }
-    if (res?.ok && res.id === r.id) r.micOk = true;
+    if (res?.ok && res.id === r.id) { r.micOk = true; paintMini(); }
     else {
       const reason = res?.error === "recording-busy" ? "已有录音进行中"
         : res?.error === "NotAllowedError" ? "请先授权麦克风" : "麦克风启动失败";
-      if (r.stt !== "ime") return cancelRecord(reason + "，未录音", true);
+      if (r.stt !== "ime") {
+        if (!r.box && res?.error === "recording-busy") return cancelRecord(reason + "，未录音", true);
+        r.micError = reason;
+        showVoiceEditor(r, true);
+        return;
+      }
       r.micError = reason + "，仅记录文字和截图";
       paintMini();
     }
@@ -984,6 +1101,7 @@
     const r = recording;
     if (!r) return;
     recording = null;
+    r.box?.remove();
     micMessage("rec-cancel", r); // 授权页尚未返回时也要撤销这一次请求
     discardDraft(r);
     clearTimeout(idleTimer); clearTimeout(noTextTimer); composing = false;
@@ -999,7 +1117,9 @@
   async function finishRecord() {
     const r = recording;
     if (!r) return;
-    if (r.stt === "chrome" && !r.micOk && !r.liveText) {
+    if (r.edited) r.typedText = r.editor.value.trim();
+    r.box?.remove();
+    if (r.stt === "chrome" && !r.micOk && !(r.edited ? r.typedText : r.liveText)) {
       cancelRecord("麦克风尚未就绪，未保存", true);
       return false;
     }
@@ -1007,7 +1127,15 @@
     const task = saveRecord(r).then(() => true, e => {
       console.warn("[口述标注] 保存失败", e);
       if (!alive()) orphaned();
-      else toast(`⚠️ ${fmt(r.start)} 保存失败：${e.message || e}`, 8000);
+      else {
+        toast(`⚠️ ${fmt(r.start)} 保存失败：${e.message || e}`, 8000);
+        if (r.editor?.value.trim() && !recording && !typing && currentKey().key === r.key && video() === r.video) {
+          openTyping(r);
+          typing.box.querySelector("textarea").value = r.editor.value;
+          typing.box.querySelector(".va-typing-title").textContent = "保存失败，请重新保存文字";
+          discardDraft(r);
+        }
+      }
       return false;
     });
     pendingSaves.add(task);
@@ -1016,7 +1144,7 @@
   }
   async function saveRecord(r) {
     const voiceP = r.micOk ? micMessage("rec-stop", r) : null;
-    if (!r.micOk && !r.typedText) micMessage("rec-cancel", r);
+    if (!r.micOk && r.stt) micMessage("rec-cancel", r);
     const v = video();
     const sameVideo = currentKey().key === r.key && v === r.video;
     const end = sameVideo ? v.currentTime : r.start;
@@ -1034,22 +1162,64 @@
     const voice = result?.ok && result.id === r.id ? result : null;
     if (r.micOk && !voice) micMessage("rec-cancel", r);
     const spokenText = (voice?.transcript || r.liveText || "").trim();
-    const said = (imeText || spokenText || "").trim();
+    const said = r.edited ? r.typedText : (imeText || spokenText || "").trim();
     if (!voice && !said) throw new Error("未取得录音或文字");
+    const m = await persistNote(r, end, frames, voice, said, r.typedText ? "typed" : imeText ? "ime" : "browser");
+    discardDraft(r);
+    stat("rec_save", { k: r.key, id: r.id, title: m.title || "", text: !!said, chars: said.length,
+      sec: elapsed, from: r.startFrom });
+    if (!voice && !r.typedText) toast(`⚠️ ${fmt(r.start)} 已保存文字，未保存录音`, 6000);
+    else toast(`✅ 已标注 ${fmt(r.start)} → ${fmt(end)}`);
+    pushState();
+  }
+
+  // 快捷标记只读取点击时的视频，不进入录音流程，也不改变播放状态。
+  let lastQuick = null;
+  async function quickMark(index, anchor = null) {
+    const phrase = Number.isInteger(index) && quickPhrases[index];
+    const v = video();
+    if (!phrase || !v || !alive()) return;
+    if (recording || typing) return pushState({ quickResult: "请先完成当前标注" });
+    const key = currentKey().key, start = anchor?.start ?? v.currentTime, now = Date.now();
+    if (lastQuick?.key === key && lastQuick.index === index && now - lastQuick.now < 650 && Math.abs(lastQuick.start - start) < 2) return;
+    const marker = lastQuick = { index, now, key, start };
+    const r = { key, start, id: annotationId(), startFrom: "quick", rate: v.paused ? 0 : v.playbackRate, url: location.href,
+      frame: anchor ? anchor.frame : captureFrame(v), metaP: loadMeta(), subsP: subtitles() };
+    const frames = frameKey === key ? framesFor(start - FB.before, start) : [];
+    const feedback = text => {
+      if (lastQuick !== marker || currentKey().key !== key) return;
+      toast(text);
+      pushState({ quickResult: text });
+    };
+    feedback(`正在标记 ${fmt(start)}…`);
+    const task = persistNote(r, start, frames, null, phrase.text, "quick").then(() => {
+      feedback(`已标记 ${fmt(start)} · ${phrase.label}`);
+      return true;
+    }, error => {
+      feedback(`⚠️ ${fmt(start)} 标记失败：${error.message || error}`);
+      if (lastQuick === marker) lastQuick = null;
+      return false;
+    });
+    pendingSaves.add(task);
+    try { await task; } finally { pendingSaves.delete(task); }
+  }
+
+  async function persistNote(r, end, frames, voice, said, source) {
     const m = await r.metaP;
     const subs = await r.subsP;
     const from = r.start - CTX_BEFORE, to = end + CTX_AFTER;
     await saveAnnotation({
       id: r.id,
       course: m.course || null,
-      video: { key: r.key, url: r.url, bvid: m.bvid, cid: m.cid, p: m.p, title: m.title, duration: m.duration },
+      video: { key: r.key, url: r.url, bvid: m.bvid, cid: m.cid, p: m.p, title: m.title, duration: m.duration,
+        description: m.description || "", uploader: m.uploader || "", part: m.part || "", course_source: m.course?.source || "" },
       start: r.start,
       start_from: r.startFrom, // key = 按右 Option 那一刻开始；text = 页面没收到按键，按豆包出字那一刻开始
       end,
       mode: "background",
       voice: {
         audio_id: voice?.id || null, seconds: voice?.seconds ?? null, transcript: said || null,
-        transcript_source: r.typedText ? "typed" : imeText ? "ime" : spokenText ? "browser" : null,
+        transcript_source: said ? source : null,
         transcript_error: said ? null : (voice?.speechError || r.speechError || null),
       },
       frame: r.frame,
@@ -1062,18 +1232,13 @@
         range: [Math.max(0, from), to],
         lines: subs.lines.filter(l => l.to >= from && l.from <= to),
       },
-      playback: { rate_during: RATE_DURING, volume_during: null },
+      playback: { rate_during: source === "quick" ? r.rate : RATE_DURING, volume_during: null },
       status: "pending",
       created_at: new Date().toISOString(),
     });
-    discardDraft(r);
-    stat("rec_save", { k: r.key, id: r.id, title: m.title || "", text: !!said, chars: said.length,
-      sec: elapsed, from: r.startFrom });
-    if (!voice && !r.typedText) toast(`⚠️ ${fmt(r.start)} 已保存文字，未保存录音`, 6000);
-    else toast(`✅ 已标注 ${fmt(r.start)} → ${fmt(end)}`);
-    pushState();
     // 发给本机卡片后台，后台排队生成卡片
     chrome.runtime.sendMessage({ target: "background", type: "submit", key: r.key, id: r.id }).catch(() => {});
+    return m;
   }
 
   // ---------- 跳到标注 / 跳回 ----------
@@ -1160,7 +1325,7 @@
     if (!panel || !panelReady) return;
     const k = currentKey();
     panel.contentWindow.postMessage({
-      type: "state", videoKey: k.key, returnPoint, recording: !!recording, recId: recording ? recording.id : null,
+      quickPhrases, triggerKey, type: "state", videoKey: k.key, returnPoint, recording: !!recording, recId: recording ? recording.id : null,
       title: meta && meta.key === k.key ? meta.title : document.title, showCard: showCardId,
       course: meta && meta.key === k.key ? meta.course || null : null, bvid: k.bvid || null, tab: openTab, ...extra,
     }, PANEL_ORIGIN);
@@ -1179,11 +1344,14 @@
       // 点的是侧栏里的时间/截图/跳回：焦点还给页面，回到待命框，豆包才能接着往里打字
       panel.blur(); window.focus(); setTimeout(standby, 0);
     }
+    if (d.type === "quick-mark" && d.key === currentKey().key) quickMark(d.index);
     if (d.type === "open-video") openVideo(d.url, d.key, d.t);
     if (d.type === "focus-page") { panel.blur(); window.focus(); setTimeout(standby, 0); }
     if (d.type === "toggle-record") toggleRecord();
     if (d.type === "close") togglePanel(false);
-    if (d.type === "key") onKey(d.kind, d.key, d.repeat, d.code);
+    if (d.type === "speak-key" && !typing) {
+      if (recording) stopRecord(); else toggleRecord(null, stt === "type");
+    }
     if (d.type === "drag" && d.which === "panel") {
       if (dockActive) return; // 双栏时侧栏固定在右边
       if (d.phase === "start") {
@@ -1200,6 +1368,8 @@
     // 全屏时小面板和侧栏都搬进全屏的元素里（不然被播放器盖住），z-index 已是最大
     if (panel && panel.parentNode !== host()) { panelReady = false; host().appendChild(panel); }
     if (mini) ensureMini();
+    const editor = typing?.box || recording?.box;
+    if (editor && editor.parentNode !== host()) host().appendChild(editor);
     applyLayout();
   });
 
@@ -1222,6 +1392,17 @@
     let g = null;
     try { g = JSON.parse(sessionStorage.getItem(GOTO_KEY) || "null"); } catch (_) {}
     sessionStorage.removeItem(GOTO_KEY);
+    const u = new URL(location.href);
+    if (u.searchParams.has("va_jump")) {
+      try {
+        const incoming = JSON.parse(u.searchParams.get("va_jump"));
+        if (typeof incoming.key === "string" && Number.isFinite(incoming.t) && incoming.t >= 0) {
+          g = { ...incoming, at: Date.now() };
+        }
+      } catch (_) {}
+      u.searchParams.delete("va_jump");
+      history.replaceState(history.state, "", u.href);
+    }
     if (!g || Date.now() - g.at > 60000 || g.key !== currentKey().key) return;
     const want = Math.max(0, g.t - LOOK_BACK);
     for (let i = 0; i < 100 && !(video() && video().readyState >= 1); i++) await new Promise(r => setTimeout(r, 150));
@@ -1236,10 +1417,11 @@
 
   // ---------- 快捷键（由扩展的 commands 转发过来） ----------
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (msg.type === "video-probe") { sendResponse({ key: currentKey().key }); return; }
     if (msg.type === "rec-probe") { sendResponse({ alive: true }); return; }
     if (msg.type === "rec-aborted" && recording && recording.id === msg.id) {
       recording.micOk = false;
-      if (recording.liveText || (recording.stt === "ime" && imeTa?.value.trim())) finishRecord();
+      if (recording.editor?.value.trim() || recording.liveText || (recording.stt === "ime" && imeTa?.value.trim())) finishRecord();
       else cancelRecord("录音中断，未保存", true);
       return;
     }
@@ -1247,9 +1429,14 @@
       const text = [msg.final, msg.interim].filter(Boolean).join("").trim();
       if (text && text !== recording.liveText) {
         recording.liveText = text;
-        scheduleIdleEnd();
+        if (recording.editor && !recording.edited) recording.editor.value = text;
+        if (!recording.edited && (!recording.editor || document.activeElement !== recording.editor)) scheduleIdleEnd();
       }
-      if (msg.error) recording.speechError = msg.error;
+      if (msg.error) {
+        recording.speechError = msg.error;
+        clearTimeout(idleTimer);
+        showVoiceEditor(recording);
+      }
       paintMini();
       return;
     }

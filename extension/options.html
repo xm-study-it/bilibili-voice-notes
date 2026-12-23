@@ -12,13 +12,55 @@
   #msg, #ex-msg { margin-top: 14px; white-space: pre-wrap; }
   .adv { margin-top: 24px; } summary { cursor: pointer; color: #555; }
   label.chk { font-weight: 400; display: flex; gap: 8px; align-items: center; } label.chk input { width: auto; margin: 0; }
+  #shortcuts { padding: 0 0 24px; border-bottom: 1px solid #dce6ed; }
+  #shortcuts .hint { color: #576b7a; }
+  #shortcuts button:not(.sec) { background:#007fa9; }
+  .phrase { display:grid; grid-template-columns: 28px 100px minmax(0,1fr); align-items:center; gap:8px; margin-top:6px; }
+  .phrase kbd { text-align:center; border-radius:6px; background:#ebf6fb; color:#006a92; }
+  #shortcut-preview { margin:10px 0; color:#006a92; }
+  #shortcut-msg { align-self:center; font-size:13px; }
+  #model-settings { margin-top:20px; }
+  #model-settings > summary { font-size:16px; font-weight:600; color:#233948; }
+  html:has(.api-view) { background:#f3f7fb; }
+  .api-view { margin: clamp(20px,10vh,120px) auto; padding: 0 16px; color:#182639; }
+  .api-view > :not(#model-settings), .api-view #model-settings > summary, .api-view #test { display:none; }
+  .api-view #model-settings { background:#fff; border:1px solid #e2eaf2; border-radius:20px; padding:clamp(20px,5vw,36px); box-shadow:0 12px 44px #1539580a; }
+  .api-view h1 { font-size:24px; line-height:1.4; margin:8px 0 10px; }
+  .api-view .hint { color:#576b7a; }
+  .api-view a, .api-view #intro-status { color:#086da9; font-weight:550; }
+  .api-view input:focus { outline:3px solid #dff2ff; border-color:#339cd8; }
+  .api-view #apiKey { margin-top:10px; padding:10px 12px; }
+  .api-view .row { flex-wrap:wrap; margin-top:26px; }
+  .api-view #save { background:#0875b7; }
+  .api-view #save:hover { background:#075f95; }
+  #intro-note { padding:10px 14px; margin:16px 0; background:#edf6ff; border-radius:10px; color:#204f73; overflow-wrap:anywhere; }
+  #intro-note:empty { display:none; }
+  .api-view #msg:empty { display:none; }
 </style></head>
 <body>
   <div class="hint" style="float:right"><a id="welcome" href="welcome.html" target="_blank">打开首次使用引导</a></div>
-  <h2>口述标注 · 生成卡片设置</h2>
-  <div class="hint">口述结束后，插件用你自己的模型 API Key 生成学习卡片。Key 只存在这个浏览器里，只发给下面填的接口地址。</div>
+  <section id="shortcuts">
+    <h2>快捷标记</h2>
+    <div class="hint">点击视频上的短语就能标记。也可以按住主键，再按数字。视频继续播放，不会开启插件录音。</div>
+    <label for="triggerKey">主键</label>
+    <select id="triggerKey"></select>
+    <div id="shortcut-preview"></div>
+    <div class="hint">如果输入法也使用这个键，请换一个。字母主键会占用视频页上的对应按键，输入框不受影响。</div>
+    <label>快捷语</label>
+    <div class="hint">左边是按钮名称，右边是保存到标注里的文字。</div>
+    <div id="phrases"></div>
+    <div class="row"><button id="shortcut-save">保存快捷设置</button><button id="shortcut-reset" class="sec">恢复默认</button><span id="shortcut-msg" role="status"></span></div>
+  </section>
+  <details id="model-settings"><summary>可选 · 用 AI 生成学习卡片</summary>
+  <div id="api-intro" hidden>
+    <div id="intro-status">标注已保存到本机</div>
+    <h1>把标注变成学习卡片</h1>
+    <div id="intro-note"></div>
+  </div>
+  <div class="hint">只记标注可以跳过。配置后，新标注会自动生成卡片，已有标注可逐条生成。生成时会向模型发送标注文字、相关字幕和截图，可能产生费用。</div>
 
-  <label>API Key</label>
+  <label for="apiKey">API Key</label>
+  <div class="hint">使用 DeepSeek 可在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">控制台</a> 创建密钥。</div>
   <input id="apiKey" type="password" placeholder="sk-…（DeepSeek 在 platform.deepseek.com 的 API keys 页面创建）" autocomplete="off">
 
   <details class="adv">
@@ -34,8 +76,15 @@
     </select>
   </details>
 
-  <div class="row"><button id="save">保存</button><button id="test" class="sec">保存并测试</button></div>
-  <div id="msg"></div>
+  <div class="row"><button id="save">保存</button><button id="test" class="sec">保存并测试</button><button id="skip-api" class="sec" hidden>先看标注</button></div>
+  <div id="msg" role="status"></div>
+  </details>
+  <h2 style="margin-top:36px">使用统计</h2>
+  <div class="hint">可选。开启后向统计服务发送随机安装编号、插件版本和口述、卡片等功能事件，用于统计活跃安装及功能使用情况。不会发送视频地址、口述文字、录音、截图或 API Key。关闭后停止上传。</div>
+  <label>统计服务地址</label><input id="usage-endpoint" placeholder="https://你的统计服务地址">
+  <label class="chk"><input id="usage-consent" type="checkbox"> 我同意上传上述使用统计</label>
+  <div class="row"><button id="usage-save">保存统计设置</button><button id="usage-delete" class="sec">删除已上传统计</button></div>
+  <div class="hint" id="usage-msg"></div>
 
   <h2 style="margin-top:40px">我的提示词</h2>
   <div class="hint">写给生成卡片的 AI 的话，比如“比喻多用做饭和打游戏”“英文术语保留原文再给中文”“我数学基础弱，公式要讲每个符号”。会加在内置规则后面；和内置的卡片格式、字数上限冲突时按内置的来。</div>
@@ -57,9 +106,7 @@
   <label>停顿多少秒算说完（输入法这么久没出新字就自动保存）</label>
   <input id="idleSec" type="number" min="1.5" max="10" step="0.5" placeholder="3.5">
   <label class="chk"><input id="catchUp" type="checkbox"> 说完后倒回开口那一刻，1.5 倍速补听到说完的地方，再恢复原速</label>
-  <div id="triggerRow" hidden><label>口述键（和豆包的语音键保持一致）</label>
-    <select id="triggerKey"><option value="altRight">右 Alt（豆包 Windows 版默认：按住说话，或按一次 右 Alt+空格）</option><option value="ctrlWin">左 Ctrl+Win</option></select></div>
-  <label class="chk"><input id="debugKeys" type="checkbox"> 调试：在页面控制台记录收到的按键（排查<span data-key>右 Option</span>没反应时用）</label>
+  <label class="chk"><input id="debugKeys" type="checkbox"> 调试：在页面控制台记录主键按下事件（排查<span data-key>右 Option</span>没反应时用）</label>
   <div id="msg2" class="hint"></div>
 
   <h2 style="margin-top:40px">使用统计</h2>
@@ -85,5 +132,7 @@
   <script src="keyname.js"></script>
   <script src="agent.js"></script>
   <script src="prompt-trial.js"></script>
+  <script src="analytics-config.js"></script>
+  <script src="usage-options.js"></script>
   <script src="options.js"></script>
 </body></html>
