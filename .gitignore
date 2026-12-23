@@ -4,6 +4,7 @@ Thumbs.db
 
 # 构建与打包产物
 dist/
+store-assets/
 
 # 测试产物（不进仓库）
 e2e/assets/
