@@ -3,7 +3,7 @@ importScripts("keyname.js", "simple-agent.js");
 importScripts("drafts.js");
 importScripts("usage-analytics.js");
 importScripts("stats.js"); // 使用数据统计（只存本机）
-try { importScripts("agent.js"); } catch (e) { /* 完整 Agent 还没放进来，就用简单版 */ }
+try { importScripts("prompts.js", "agent.js"); } catch (e) { /* 完整 Agent 还没放进来，就用简单版 */ }
 importScripts("export.js");
 importScripts("course-classifier.js");
 function logUsage(event, data) {
