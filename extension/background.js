@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "classify-subjects") return classifySubjects(msg.courses, msg.existing);
     if (msg.type === "offer-api" || msg.type === "open-api") {
       const { llm, apiIntroSeen } = await chrome.storage.local.get(["llm", "apiIntroSeen"]);
-      if ((msg.type === "offer-api" && apiIntroSeen) || llm?.apiKey) return;
+      if ((msg.type === "offer-api" && apiIntroSeen) || (llm?.mode !== "local" && llm?.apiKey)) return;
       const a = await getAnn(msg.key, msg.id);
       if (!a || a.card) return;
       const params = new URLSearchParams({ video: msg.key, note: msg.id });
@@ -140,7 +140,10 @@ const MAX_RUNNING = 2;
 const agent = () => self.CardAgent || self.SimpleAgent;
 
 async function llmSettings() {
-  return { ...DEFAULTS, ...((await chrome.storage.local.get("llm")).llm || {}) };
+  const { llm } = await chrome.storage.local.get("llm");
+  // 旧版用户选择了本机后台。保留原设置，直至本人明确启用直连。
+  if (llm?.mode === "local") return { ...DEFAULTS, mode: "local" };
+  return { ...DEFAULTS, ...llm };
 }
 
 // 同一个视频的标注存在一个数组里（ann:<视频>），读-改-写必须排队，否则两次写会互相覆盖（卡片丢、刚存的标注丢）。
@@ -369,6 +372,7 @@ async function run({ key, id }) {
     const s = await llmSettings();
     let a = await getAnn(key, id);
     if (!a) return;
+    if (!s.apiKey) return await updateAnn(key, id, { status: "nokey", error: null });
     a = await routeCourse(key, a, s, ctrl.signal);
     const fp = job.fp = fingerprint(a);
     const t0 = Date.now();
@@ -437,6 +441,7 @@ async function classifySubjects(courses, existing) {
 
 async function testLLM() {
   const s = await llmSettings();
+  if (!s.apiKey) return { ok: false, detail: "请先启用模型直连并填写密钥" };
   const t0 = Date.now();
   try {
     const card = await agent().generate({

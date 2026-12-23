@@ -59,6 +59,10 @@
   </div>
   <div class="hint">只记标注可以跳过。配置后，新标注会自动生成卡片，已有标注可逐条生成。生成时会向模型发送标注文字、相关字幕和截图，可能产生费用。</div>
 
+  <div id="legacy-model" hidden>
+    <p>旧版本使用本机卡片后台，现已停用。标注仍保存在本机，旧任务不会自动发送。保持现状可直接关闭此页。</p>
+    <label class="chk"><input type="checkbox" id="enable-direct"> 我同意将新标注直接发给下方模型服务商。请核对地址并重新填写密钥。</label>
+  </div>
   <label for="apiKey">API Key</label>
   <div class="hint">DeepSeek 可在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 控制台</a> 创建；Google Gemini 可在 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 创建（展开下方高级设置点一键填入）。</div>
   <input id="apiKey" type="password" placeholder="sk-… 或 AIza…" autocomplete="off">

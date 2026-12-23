@@ -10,6 +10,7 @@ function endpoint(value) {
   } catch { return null; }
 }
 
+let legacyMode = false;
 let keyOrigin = DEFAULTS.baseUrl;
 function checkOrigin() {
   const origin = endpoint($("baseUrl").value)?.origin;
@@ -23,6 +24,13 @@ function checkOrigin() {
 $("baseUrl").addEventListener("input", checkOrigin);
 chrome.storage.local.get("llm").then(r => {
   const s = { ...DEFAULTS, ...(r.llm || {}) };
+  legacyMode = s.mode === "local";
+  if (legacyMode) {
+    s.apiKey = "";
+    $("legacy-model").hidden = false;
+    $("model-settings").open = true;
+    $("baseUrl").closest("details").open = true;
+  }
   keyOrigin = endpoint(s.baseUrl)?.origin;
   for (const k of ["apiKey", "baseUrl", "model"]) $(k).value = s[k];
 });
@@ -41,6 +49,10 @@ for (const [name, p] of Object.entries(PRESETS)) {
 }
 
 async function save() {
+  if (legacyMode && (!$("enable-direct").checked || !$("apiKey").value.trim())) {
+    msg("仍为仅本机保存。启用直连需要勾选同意并重新填写密钥。");
+    return null;
+  }
   const url = endpoint($("baseUrl").value);
   if (!checkOrigin()) return null;
   if (!url) { msg("请输入有效的 HTTP 或 HTTPS 接口地址，请勿包含账号、参数或片段。"); return null; }
@@ -55,6 +67,8 @@ async function save() {
     if (!ok) { msg("❌ 没有拿到访问 " + origin + " 的权限，没保存"); return null; }
   }
   await chrome.storage.local.set({ llm: s });
+  legacyMode = false;
+  $("legacy-model").hidden = true;
   return s;
 }
 
@@ -330,7 +344,7 @@ if (location.hash === "#export") $("export").scrollIntoView();
 // ---------- 提示词试跑：上一版 vs 现在，用你的 Key 跑 3 条样例 ----------
 $("trial-run").onclick = async () => {
   const llm = { ...DEFAULTS, ...((await chrome.storage.local.get("llm")).llm || {}) };
-  if (!llm.apiKey) { $("trial-msg").textContent = "❌ 先在上面填 API Key 并保存"; return; }
+  if (llm.mode === "local" || !llm.apiKey) { $("trial-msg").textContent = "❌ 先在上面填 API Key 并保存"; return; }
   $("trial-run").disabled = true; $("trial-dl").hidden = true; $("trial-out").hidden = true;
   try {
     const rows = await PromptTrial.run({ apiKey: llm.apiKey, baseUrl: llm.baseUrl, model: llm.model }, t => $("trial-msg").textContent = "⏳ " + t);

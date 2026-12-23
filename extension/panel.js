@@ -151,7 +151,7 @@ async function render() {
     if (generate) generate.onclick = async () => {
       const key = state.videoKey;
       const { llm } = await chrome.storage.local.get("llm");
-      if (llm?.apiKey) {
+      if (llm?.mode !== "local" && llm?.apiKey) {
         return chrome.runtime.sendMessage({ target: "background", type: "submit", key, id: a.id, force: true });
       }
       return chrome.runtime.sendMessage({ target: "background", type: "open-api", key, id: a.id });
