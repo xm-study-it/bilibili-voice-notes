@@ -490,7 +490,10 @@ ${course.videos.map(v => `| [${cell((course.courses && course.courses.length > 1
       } else if (k.startsWith("sub:")) {
         if (!cur) { set[k] = v; stats.subtitles++; }
       } else { // settings、llm（不含 Key）：只补本机没有的字段
+        // 不把备份里的地址和当前密钥拼在一起，也不接受文件注入的密钥。
+        if (k === "llm" && cur) continue;
         const merged = { ...(v || {}), ...(cur || {}) };
+        if (k === "llm") delete merged.apiKey;
         if (JSON.stringify(merged) !== JSON.stringify(cur || {})) { set[k] = merged; stats.settings++; }
       }
     }

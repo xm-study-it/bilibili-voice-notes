@@ -2,8 +2,28 @@ const DEFAULTS = { baseUrl: "https://api.deepseek.com", model: "deepseek-flash",
 const $ = id => document.getElementById(id);
 const msg = t => $("msg").textContent = t;
 
+function endpoint(value) {
+  try {
+    const u = new URL(value.trim() || DEFAULTS.baseUrl);
+    if (!["https:", "http:"].includes(u.protocol) || u.username || u.password || u.search || u.hash) return null;
+    return u;
+  } catch { return null; }
+}
+
+let keyOrigin = DEFAULTS.baseUrl;
+function checkOrigin() {
+  const origin = endpoint($("baseUrl").value)?.origin;
+  if (origin === keyOrigin) return true;
+  keyOrigin = origin;
+  const hadKey = !!$("apiKey").value;
+  $("apiKey").value = "";
+  if (hadKey) msg("接口来源已变化，已清空输入框中的密钥。请填写新接口的 Key，保存后生效。");
+  return !hadKey;
+}
+$("baseUrl").addEventListener("input", checkOrigin);
 chrome.storage.local.get("llm").then(r => {
   const s = { ...DEFAULTS, ...(r.llm || {}) };
+  keyOrigin = endpoint(s.baseUrl)?.origin;
   for (const k of ["apiKey", "baseUrl", "model"]) $(k).value = s[k];
 });
 
@@ -13,18 +33,24 @@ const PRESETS = {
 };
 for (const [name, p] of Object.entries(PRESETS)) {
   const btn = $("preset-" + name);
-  if (btn) btn.onclick = () => { $("baseUrl").value = p.baseUrl; $("model").value = p.model; msg(`已填入 ${name === "gemini" ? "Google Gemini" : "DeepSeek"} 配置，填好 API Key 后点保存即可。`); };
+  if (btn) btn.onclick = () => {
+    $("baseUrl").value = p.baseUrl;
+    $("model").value = p.model;
+    if (checkOrigin()) msg("已填入接口和模型，请核对 API Key 后保存。");
+  };
 }
 
 async function save() {
+  const url = endpoint($("baseUrl").value);
+  if (!checkOrigin()) return null;
+  if (!url) { msg("请输入有效的 HTTP 或 HTTPS 接口地址，请勿包含账号、参数或片段。"); return null; }
   const s = {
     apiKey: $("apiKey").value.trim(),
-    baseUrl: ($("baseUrl").value.trim() || DEFAULTS.baseUrl).replace(/\/$/, ""),
+    baseUrl: url.href.replace(/\/+$/, ""),
     model: $("model").value.trim() || DEFAULTS.model,
   };
-  // 换了别家接口：要先拿到访问那个网站的权限（DeepSeek 已经自带）
-  if (!s.baseUrl.startsWith("https://api.deepseek.com")) {
-    const origin = new URL(s.baseUrl).origin + "/*";
+  if (url.origin !== DEFAULTS.baseUrl) {
+    const origin = url.protocol + "//" + url.hostname + "/*";
     const ok = await chrome.permissions.request({ origins: [origin] });
     if (!ok) { msg("❌ 没有拿到访问 " + origin + " 的权限，没保存"); return null; }
   }
