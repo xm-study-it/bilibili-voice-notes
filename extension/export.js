@@ -445,11 +445,15 @@ ${course.videos.map(v => `| [${cell((course.courses && course.courses.length > 1
   const BACKUP_FORMAT = "voice-annotate-backup";
   const BACKUP_KEYS = /^(ann:|kn:|sub:|settings$|llm$|prompts$|subjects$)/;
   // audio：{ audio_id: dataURL }（录音在 IndexedDB 里，调用方读好传进来）。API Key 不进备份。
+  function withoutSecrets(value) {
+    const { apiKey, api_key, deepseekKey, ...rest } = value || {};
+    return rest;
+  }
   function makeBackup(all, audio) {
     const storage = {};
     for (const [k, v] of Object.entries(all || {})) {
       if (!BACKUP_KEYS.test(k)) continue;
-      if (k === "llm") { const { apiKey, ...rest } = v || {}; storage[k] = rest; continue; }
+      if (k === "llm" || k === "settings") { storage[k] = withoutSecrets(v); continue; }
       storage[k] = v;
     }
     const n = Object.entries(storage).filter(([k]) => k.startsWith("ann:")).reduce((s, [, v]) => s + (Array.isArray(v) ? v.length : 0), 0);
@@ -492,8 +496,8 @@ ${course.videos.map(v => `| [${cell((course.courses && course.courses.length > 1
       } else { // settings、llm（不含 Key）：只补本机没有的字段
         // 不把备份里的地址和当前密钥拼在一起，也不接受文件注入的密钥。
         if (k === "llm" && cur) continue;
-        const merged = { ...(v || {}), ...(cur || {}) };
-        if (k === "llm") delete merged.apiKey;
+        const incoming = k === "llm" || k === "settings" ? withoutSecrets(v) : v;
+        const merged = { ...incoming, ...(cur || {}) };
         if (JSON.stringify(merged) !== JSON.stringify(cur || {})) { set[k] = merged; stats.settings++; }
       }
     }

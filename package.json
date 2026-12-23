@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node scripts/run-tests.mjs",
     "pack": "sh scripts/pack.sh",
-    "version:set": "sh scripts/pack.sh --version"
+    "version:set": "sh scripts/pack.sh --version",
+    "test:browser": "python3 e2e/run.py 1 s_model_isolation s_local_migration s_voice_and_type s_onboarding_open_on_install s_panel_jump s_card_basic s_export s_backup_restore s_shot_migrate s_frames_saved s_plain_input"
   }
 }

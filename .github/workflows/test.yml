@@ -15,3 +15,5 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+      - run: python3 -m unittest discover -s analytics-backend
+      - run: npm run pack

@@ -62,3 +62,9 @@ assert.equal(await legacy.save(), null);
 getElementById("enable-direct").checked = true;
 await legacy.save();
 assert.equal((await bgCtx.llmSettings()).apiKey, "renewed");
+
+const oldSettings = { apiKey: "one", api_key: "two", deepseekKey: "three", idleSec: 4 };
+const exported = X.makeBackup({ settings: oldSettings });
+assert.deepEqual(exported.storage.settings, { idleSec: 4 });
+exported.storage.settings = oldSettings;
+assert.deepEqual(X.mergeBackup(exported, {}).set.settings, { idleSec: 4 });

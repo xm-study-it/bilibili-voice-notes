@@ -252,6 +252,20 @@ $("shortcut-save").onclick = saveShortcuts;
 $("shortcut-reset").onclick = () => { fillShortcuts({}); return saveShortcuts(); };
 
 // ---------- 导出与备份（全部课程） ----------
+const classifyToggle = $("export-classify");
+chrome.storage.local.get("exportClassify").then(({ exportClassify }) => {
+  classifyToggle.checked = exportClassify !== false;
+  classifyToggle.disabled = false;
+});
+classifyToggle.onchange = async () => {
+  classifyToggle.disabled = true;
+  try {
+    await chrome.storage.local.set({ exportClassify: classifyToggle.checked });
+  } catch {
+    classifyToggle.checked = !classifyToggle.checked;
+    $("ex-msg").textContent = "归类设置保存失败，请重试。";
+  } finally { classifyToggle.disabled = false; }
+};
 async function exRun(fn, ...args) {
   $("ex-msg").textContent = "⏳ 处理中…";
   try { $("ex-msg").textContent = await fn(...args); }

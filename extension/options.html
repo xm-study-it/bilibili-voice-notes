@@ -57,7 +57,7 @@
     <h1>把标注变成学习卡片</h1>
     <div id="intro-note"></div>
   </div>
-  <div class="hint">只记标注可以跳过。配置后，新标注会自动生成卡片，已有标注可逐条生成。生成时会向模型发送标注文字、相关字幕和截图，可能产生费用。</div>
+  <div class="hint">只记标注可以跳过。配置后，新标注会自动生成卡片，已有标注可逐条生成。生成与课程归类可能发送视频信息、标注文字、相关字幕、截图、课程知识和个人提示词，可能产生费用。更换接口来源会清空输入框里的密钥。</div>
 
   <div id="legacy-model" hidden>
     <p>旧版本使用本机卡片后台，现已停用。标注仍保存在本机，旧任务不会自动发送。保持现状可直接关闭此页。</p>
@@ -117,10 +117,12 @@
   <h2 style="margin-top:40px" id="export">导出与备份</h2>
   <div class="hint">把全部课程导出到你电脑上的一个文件夹：每门课一个文件夹，可以直接用 Claude Code / OpenCode 打开当学习项目，一个视频一个会话。
     以后在侧栏点“导出”就增量更新：只写有变化的文件，你或 Agent 改过的不覆盖（新版本存成旁边的 .new 文件），从不删除文件。</div>
+  <label class="chk"><input type="checkbox" id="export-classify" disabled> 导出文件夹或 ZIP 时，让模型给新课程归学科</label>
+  <div class="hint">开启且已配置密钥时，会发送未分类课程的编号、名称、UP 主、分区、视频和卡片标题及已有学科名。关闭后按已保存的分类或课程名导出，不影响生成卡片。</div>
   <div class="row"><button id="ex-pick">选择导出文件夹…</button><button id="ex-sync" class="sec" disabled>更新导出文件夹</button></div>
   <div class="hint" id="ex-folder">还没选文件夹</div>
   <details class="adv" id="subj-box"><summary>课程归到哪个学科</summary>
-    <div class="hint">不同 UP 主讲的同一门课（比如两个人的计算机网络）会进同一个学科文件夹。新课程第一次导出时由模型自动归类，不对就在这里改；改了以后新导出的放到新学科文件夹，原来导出的文件不会被删。</div>
+    <div class="hint">不同 UP 主讲的同一门课（比如两个人的计算机网络）会进同一个学科文件夹。启用自动归类后，新课程第一次导出时由模型归类，不对就在这里改；改了以后新导出的放到新学科文件夹，原来导出的文件不会被删。</div>
     <div id="subj-list" class="hint">还没有课程</div><datalist id="subj-names"></datalist>
   </details>
   <div class="row"><button id="ex-zip" class="sec">下载 zip（同样的结构）</button><button id="ex-anki" class="sec">Anki 卡片</button></div>

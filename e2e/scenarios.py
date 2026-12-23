@@ -357,7 +357,9 @@ async def s_panel_jump(p):
     again = await page.frame_locator("#va-panel").locator("#back").evaluate("b => b.style.display")
     check(again == "none", "跳回后按钮没收起")
     # 截图也能点
-    await panel.locator(".card img").nth(0).click()
+    await panel.locator(".card .thumb").nth(0).click()
+    await panel.locator(".card .shot").nth(0).wait_for(state="visible", timeout=3000)
+    await panel.locator(".card .shot").nth(0).click()
     await asyncio.sleep(0.4)
     t2 = await page.evaluate(f"{V}.currentTime")
     check(abs(t2 - (a1["start"] - 3)) < 1.0, "点截图没跳")
@@ -1480,10 +1482,10 @@ async def s_onboarding_open_on_install(p):
         await op.click("#welcome")
     w = await pi.value
     await w.wait_for_load_state()
-    title = await w.title()
+    welcome_ok = w.url.endswith("/welcome.html") and await w.locator("#go-bili").is_visible() and "没听懂" in await w.inner_text("main")
     await e.ctx.close()
     check(opened, "安装后没有自动打开引导页")
-    check("首次使用" in title, f"设置页的链接打开的是：{title}")
+    check(welcome_ok, "引导页缺少快捷标记说明或 B 站入口")
     return "安装即打开；设置页能重新打开"
 
 
@@ -2132,3 +2134,103 @@ async def s_mac_labels_default(p):
 
 
 ALL += [s_win_hold_alt, s_win_alt_space, s_win_altgr, s_win_ctrl_win, s_win_labels, s_mac_labels_default]
+
+
+async def s_model_isolation(p):
+    e = await open_env(p)
+    try:
+        op = await e.ctx.new_page()
+        await op.goto(f"chrome-extension://{e.ext_id}/options.html")
+        await op.click("#model-settings > summary")
+        await op.click("#model-settings details.adv > summary")
+        check(await op.input_value("#apiKey") == "sk-test", "未加载旧密钥")
+        await op.click("#preset-gemini")
+        check(not await op.input_value("#apiKey"), "切换 Gemini 时残留密钥")
+        await op.fill("#apiKey", "fixture-only")
+        await op.click("#preset-deepseek")
+        check(not await op.input_value("#apiKey"), "切回 DeepSeek 时残留密钥")
+        await op.fill("#apiKey", "fixture-only")
+        await op.fill("#baseUrl", f"http://127.0.0.1:{DS_PORT}")
+        check(not await op.input_value("#apiKey"), "手改地址后残留密钥")
+        check(await e.sw.evaluate("llmSettings().then(s=>s.apiKey==='sk-test')"), "未保存就改写了配置")
+        await op.uncheck("#export-classify")
+        await op.wait_for_function("async () => (await chrome.storage.local.get('exportClassify')).exportClassify === false")
+        DS.reset()
+        await e.sw.evaluate("classifySubjects([{id:'demo',title:'课程'}],[])")
+        check(not DS.reqs, "关闭归类后仍请求模型")
+        return "双向切换、手改来源、未保存隔离、关闭导出归类"
+    finally:
+        await e.ctx.close()
+
+
+async def s_local_migration(p):
+    DS.reset()
+    e = await open_env(p, stt="chrome")
+    try:
+        await e.sw.evaluate("""async () => {
+            const {llm} = await chrome.storage.local.get('llm');
+            await chrome.storage.local.set({llm:{...llm, mode:'local'}, apiIntroSeen:true,
+              'ann:demo':[{id:'old',status:'processing',video:{key:'demo'},voice:{transcript:'历史任务'}}]});
+            await resume();
+        }""")
+        async def blocked():
+            return await e.sw.evaluate("getAnn('demo','old').then(a=>a.status==='nokey')")
+        check(await wait_for(blocked), "旧队列未暂停")
+        page = await open_video(e)
+        await page.wait_for_timeout(1000)
+        await page.locator(".va-quick button").first.click()
+        async def saved():
+            return any(a["id"] != "old" and a["status"] == "nokey" for a in await anns(e))
+        check(await wait_for(saved), "本机标注没有保存")
+        check(await page.evaluate(f"!{V}.paused"), "快捷标记暂停了视频")
+        await e.sw.evaluate("classifySubjects([{id:'demo'}],[])")
+        op = await e.ctx.new_page()
+        await op.goto(f"chrome-extension://{e.ext_id}/options.html")
+        await op.wait_for_selector("#legacy-model")
+        check(not await op.input_value("#apiKey"), "旧密钥被回填")
+        await op.click("#trial-run")
+        check("保存" in await op.inner_text("#trial-msg"), "试跑没有拦截")
+        await op.fill("#apiKey", "new-fixture")
+        await op.click("#save")
+        check(await blocked() and not DS.reqs and await e.sw.evaluate("llmSettings().then(s=>s.mode==='local')"), "未经同意直连")
+        await op.check("#enable-direct")
+        await op.click("#preset-deepseek")
+        await op.fill("#apiKey", "fixture-only")
+        await op.click("#save")
+        await op.wait_for_function("async () => (await chrome.storage.local.get('llm')).llm.apiKey==='fixture-only'")
+        check(await blocked() and not DS.reqs, "启用后重发旧标注")
+        return "旧队列、新标注、归类、试跑均拦截，确认后不补发"
+    finally:
+        await e.ctx.close()
+
+
+async def s_voice_and_type(p):
+    e = await open_env(p, stt="chrome")
+    try:
+        page = await open_video(e)
+        await page.wait_for_timeout(1000)
+        for button, action in [("say","save"), ("say","cancel"), ("type","save")]:
+            before = {a["id"] for a in await anns(e)}
+            await page.click("#va-mini-" + button)
+            await page.wait_for_selector("#va-typing textarea")
+            check(await page.evaluate(f"{V}.paused"), "没有暂停")
+            if button == "say":
+                await page.wait_for_timeout(1300)
+            await page.fill("#va-typing textarea", button + action)
+            await page.click("#va-typing ." + action)
+            await page.wait_for_function(f"() => !{V}.paused")
+            if action == "cancel":
+                await page.wait_for_timeout(700)
+                check(not await _new(e, before), "取消后多出标注")
+            else:
+                a = await wait_for(lambda: _new(e, before))
+                check(a and a["voice"]["transcript"] == button + action, "文字未保存")
+                if button == "say":
+                    check(a["voice"].get("audio_id"), "录音丢失")
+        check(len(await anns(e)) == 2, "标注数量不符")
+        return "口述校对、录音、取消、文字保存、暂停与恢复"
+    finally:
+        await e.ctx.close()
+
+
+ALL += [s_model_isolation, s_local_migration, s_voice_and_type]

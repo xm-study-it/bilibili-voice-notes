@@ -411,6 +411,7 @@ resume();
 async function classifySubjects(courses, existing) {
   const s = await llmSettings();
   if (!s.apiKey || !Array.isArray(courses) || !courses.length) return null;
+  if ((await chrome.storage.local.get("exportClassify")).exportClassify === false) return null;
   const sys = `你帮大学生把B站视频课归到“学科”文件夹。同一门大学课程归到同一个学科，不管是哪个 UP 主讲的、叫什么标题（比如“湖科大教书匠 计算机网络微课堂”和“王道 计网”都归到“计算机网络”）。
 学科名用通用的课程名（如 计算机网络、计算机组成原理、操作系统、数据结构、编译原理、高等数学、线性代数），不带 UP 主、学校、年份、“考研”“期末”等字样。
 已有学科能用就用，名字要一字不差。实在看不出是哪门课，就用课程标题本身。

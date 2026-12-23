@@ -59,7 +59,7 @@ const VAExportUI = (() => {
     const courses = X.collect(all);
     const todo = courses.filter(c => !st.map[c.id]);
     let note = "";
-    if (todo.length) {
+    if (todo.length && all.exportClassify !== false) {
       const existing = [...new Set(Object.values(st.map))];
       const req = todo.map(c => ({ id: c.id, title: c.title, uploader: c.uploader, tname: c.tname,
         videos: c.videos.map(v => v.title || v.key), cards: c.videos.flatMap(v => v.items.map(a => a.card && a.card.title)).filter(Boolean) }));

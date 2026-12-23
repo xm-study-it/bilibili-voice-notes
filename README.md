@@ -54,7 +54,7 @@
 
 ## 数据与费用
 
-标注、截图、录音和知识表保存在浏览器本地。生成卡片时，口述、相关字幕和截图会发送到你配置的模型接口。使用 B 站字幕需要浏览器登录状态，且视频需提供可用字幕。
+标注、截图、录音和知识表保存在浏览器本地。配置密钥后，新标注会自动生成卡片，标注文字、字幕、截图和相关课程信息可能发送到模型接口。导出时默认可调用模型归学科，可在「导出与备份」中关闭。详见[隐私说明](PRIVACY.md)。使用 B 站字幕需要浏览器登录状态，且视频需提供可用字幕。
 
 API 调用可能产生费用，取决于所选模型、用量和服务商价格。请查看 [DeepSeek 官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing)。备份不包含 API Key。
 
@@ -77,7 +77,7 @@ npm test
 npm run pack
 ```
 
-端到端测试需要额外准备浏览器、Playwright 和测试视频，见[测试说明](e2e/README.md)。卡片生成流程见[卡片 Agent 说明](docs/卡片Agent说明.md)，版本记录见[更新日志](CHANGELOG.md)，发版步骤见[发版流程](docs/发版流程.md)。
+运行 `npm run test:browser` 需要额外准备浏览器、Playwright 和测试视频，见[测试说明](e2e/README.md)。卡片生成流程见[卡片 Agent 说明](docs/卡片Agent说明.md)，版本记录见[更新日志](CHANGELOG.md)，发版步骤见[发版流程](docs/发版流程.md)。
 
 欢迎通过 [Issues](https://github.com/xm-study-it/bilibili-voice-notes/issues) 反馈问题，或阅读[贡献指南](CONTRIBUTING.md)提交改进。
 
