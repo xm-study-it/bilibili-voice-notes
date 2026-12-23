@@ -1,10 +1,11 @@
 {
   "name": "bilibili-voice-notes",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "description": "口述标注 · B站视频课学习插件",
   "scripts": {
     "test": "node scripts/run-tests.mjs",
-    "pack": "sh scripts/pack.sh"
+    "pack": "sh scripts/pack.sh",
+    "version:set": "sh scripts/pack.sh --version"
   }
 }

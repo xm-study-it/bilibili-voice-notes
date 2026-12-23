@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "口述标注（B站原型）",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "B站视频口述标注：口述时暂停，结束后继续播放；首页查看已标注视频并跳转，支持截图、字幕和学习卡片。",
   "permissions": [
     "storage",
