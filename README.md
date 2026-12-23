@@ -43,8 +43,8 @@
 1. 下载[仓库 ZIP](https://github.com/xm-study-it/bilibili-voice-notes/archive/refs/heads/main.zip)，解压到固定文件夹。
 2. 打开浏览器扩展管理页，开启开发者模式，选择「加载已解压的扩展程序」，选中解压后的 `extension` 文件夹。
 3. 默认使用 Chrome 语音识别，无需安装豆包。也可选语音输入法或打字。
-4. 如需 AI 卡片，在首次使用页填写自己的 DeepSeek API Key。未填写时也能记录标注。
-5. 在浏览器里登录 B 站，打开视频课，点击右上角「点此口述」或按口述键试一条。Mac 默认右 Option，Windows 默认右 Alt。
+4. 如需 AI 卡片，点开标注后的「生成学习卡片」按提示填写自己的 DeepSeek API Key；未填写时也能正常记录标注。
+5. 在浏览器里登录 B 站，打开视频课，点击右上角的快捷标记（「没听懂」「举个例子」「记重点」），或点「说一句」/ 按口述键（Mac 默认右 Option，Windows 默认右 Alt）试一条。
 
 图文步骤见[安装说明](docs/安装说明.md)，快捷键和导出方法见[使用说明](docs/使用说明.md)。
 
@@ -70,11 +70,14 @@ API 调用可能产生费用，取决于所选模型、用量和服务商价格�
 插件使用原生 JavaScript，无需构建。修改 `extension/` 后，在扩展管理页刷新插件即可。
 
 ```bash
-# Node.js 18+，运行单元测试
-for test_file in test/*_test.mjs; do node "$test_file" || break; done
+# Node.js 18+，一键运行单元测试
+npm test
+
+# 打包可分发的扩展压缩包（输出到 dist/）
+npm run pack
 ```
 
-端到端测试需要额外准备浏览器、Playwright 和测试视频，见[测试说明](e2e/README.md)。卡片生成流程见[卡片 Agent 说明](docs/卡片Agent说明.md)。
+端到端测试需要额外准备浏览器、Playwright 和测试视频，见[测试说明](e2e/README.md)。卡片生成流程见[卡片 Agent 说明](docs/卡片Agent说明.md)，版本记录见[更新日志](CHANGELOG.md)，发版步骤见[发版流程](docs/发版流程.md)。
 
 欢迎通过 [Issues](https://github.com/xm-study-it/bilibili-voice-notes/issues) 反馈问题，或阅读[贡献指南](CONTRIBUTING.md)提交改进。
 
