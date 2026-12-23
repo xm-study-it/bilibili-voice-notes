@@ -1236,7 +1236,7 @@
       status: "pending",
       created_at: new Date().toISOString(),
     });
-    // 发给本机卡片后台，后台排队生成卡片
+    // 发给后台排队生成卡片
     chrome.runtime.sendMessage({ target: "background", type: "submit", key: r.key, id: r.id }).catch(() => {});
     return m;
   }

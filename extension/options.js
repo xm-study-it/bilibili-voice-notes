@@ -1,10 +1,10 @@
-const DEFAULTS = { mode: "direct", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
+const DEFAULTS = { baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
 const $ = id => document.getElementById(id);
 const msg = t => $("msg").textContent = t;
 
 chrome.storage.local.get("llm").then(r => {
   const s = { ...DEFAULTS, ...(r.llm || {}) };
-  for (const k of ["apiKey", "baseUrl", "model", "mode"]) $(k).value = s[k];
+  for (const k of ["apiKey", "baseUrl", "model"]) $(k).value = s[k];
 });
 
 async function save() {
@@ -12,10 +12,9 @@ async function save() {
     apiKey: $("apiKey").value.trim(),
     baseUrl: ($("baseUrl").value.trim() || DEFAULTS.baseUrl).replace(/\/$/, ""),
     model: $("model").value.trim() || DEFAULTS.model,
-    mode: $("mode").value,
   };
   // 换了别家接口：要先拿到访问那个网站的权限（DeepSeek 已经自带）
-  if (s.mode === "direct" && !s.baseUrl.startsWith("https://api.deepseek.com")) {
+  if (!s.baseUrl.startsWith("https://api.deepseek.com")) {
     const origin = new URL(s.baseUrl).origin + "/*";
     const ok = await chrome.permissions.request({ origins: [origin] });
     if (!ok) { msg("❌ 没有拿到访问 " + origin + " 的权限，没保存"); return null; }
@@ -70,7 +69,7 @@ if (note && video) {
   });
 }
 $("save").onclick = async () => {
-  if (note && video && $("mode").value === "direct" && !$("apiKey").value.trim())
+  if (note && video && !$("apiKey").value.trim())
     return msg("请先填入 API Key。标注已保存在本机。");
   const button = $("save");
   button.disabled = true;
@@ -85,7 +84,7 @@ $("save").onclick = async () => {
     submitted = true;
     button.textContent = "返回刚才的视频";
     $("skip-api").hidden = true;
-    for (const field of ["apiKey", "baseUrl", "model", "mode"]) $(field).disabled = true;
+    for (const field of ["apiKey", "baseUrl", "model"]) $(field).disabled = true;
     msg(r.status === "done" ? "卡片已生成。" : "已提交，卡片生成后会显示在视频侧栏。");
   } catch {
     msg(submitted ? "暂时无法返回，请再试一次。" : "保存或提交失败，请检查配置后重试。");

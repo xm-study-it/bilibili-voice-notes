@@ -3,7 +3,6 @@ const $ = id => document.getElementById(id);
 const fmt = t => { t = Math.max(0, Math.floor(t || 0)); const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
   const p = n => String(n).padStart(2, "0"); return h ? `${h}:${p(m)}:${p(s)}` : `${p(m)}:${p(s)}`; };
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const CARD_SERVER = "http://127.0.0.1:8766";
 const STATUS_TEXT = { pending: "待发送", queued: "排队中…", processing: "AI 正在生成卡片…", done: "卡片已生成",
   failed: "生成失败", offline: "后台没开", nokey: "已存到本机" };
 const SUB_TEXT = {
@@ -152,7 +151,7 @@ async function render() {
     if (generate) generate.onclick = async () => {
       const key = state.videoKey;
       const { llm } = await chrome.storage.local.get("llm");
-      if (llm?.apiKey || llm?.mode === "local") {
+      if (llm?.apiKey) {
         return chrome.runtime.sendMessage({ target: "background", type: "submit", key, id: a.id, force: true });
       }
       return chrome.runtime.sendMessage({ target: "background", type: "open-api", key, id: a.id });
@@ -160,7 +159,6 @@ async function render() {
     el.querySelectorAll(".link").forEach(b => b.onclick = () => jumpToAnn(b.dataset.id));
     el.querySelectorAll(".tjump").forEach(b => b.onclick = () => send({ type: "jump", t: Number(b.dataset.t) + 3 }));
     el.querySelector(".del").onclick = async () => {
-      fetch(`${CARD_SERVER}/annotations/${a.id}`, { method: "DELETE" }).catch(() => {});
       await chrome.runtime.sendMessage({ target: "background", type: "ann-delete", key: state.videoKey, id: a.id });
       if (a.voice?.audio_id) await audioDB.del(a.voice.audio_id).catch(() => {});
     };
@@ -383,22 +381,6 @@ function resubmitLater(id) {
   clearTimeout(resubmitTimers[id]);
   resubmitTimers[id] = setTimeout(() => resubmit(id), 2000); // 停手 2 秒再发，免得边打字边重做
 }
-
-// 有标注在排队或生成中时，每 3 秒问一次后台
-async function poll() {
-  const llm = (await chrome.storage.local.get("llm")).llm || {};
-  if (llm.mode !== "local") return; // 默认模式下插件自己生成，不用问本机后台
-  const items = await load();
-  if (!items.some(a => a.status === "queued" || a.status === "processing")) return;
-  let res;
-  try { res = await (await fetch(`${CARD_SERVER}/videos/${encodeURIComponent(state.videoKey)}/cards`)).json(); }
-  catch (e) { return; }
-  const byId = Object.fromEntries((res.items || []).map(x => [x.id, x]));
-  const changed = items.map(a => byId[a.id]).filter((s, i) => s && (s.status !== items[i].status
-    || (s.card && JSON.stringify(s.card) !== JSON.stringify(items[i].card)) || s.error !== (items[i].error || null)));
-  if (changed.length) await chrome.runtime.sendMessage({ target: "background", type: "ann-sync", key: state.videoKey, items: changed });
-}
-setInterval(poll, 3000);
 
 // 改完文字存回标注
 async function saveTranscript(id, text, el, source = "browser") {

@@ -116,7 +116,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "classify-subjects") return classifySubjects(msg.courses, msg.existing);
     if (msg.type === "offer-api" || msg.type === "open-api") {
       const { llm, apiIntroSeen } = await chrome.storage.local.get(["llm", "apiIntroSeen"]);
-      if ((msg.type === "offer-api" && apiIntroSeen) || llm?.apiKey || llm?.mode === "local") return;
+      if ((msg.type === "offer-api" && apiIntroSeen) || llm?.apiKey) return;
       const a = await getAnn(msg.key, msg.id);
       if (!a || a.card) return;
       const params = new URLSearchParams({ video: msg.key, note: msg.id });
@@ -134,9 +134,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 // ---------- 生成卡片 ----------
-// 默认：插件直接调模型（填 API Key 就能用）。高级：发给本机 card-agent 后台（settings.mode = "local"）。
-const CARD_SERVER = "http://127.0.0.1:8766";
-const DEFAULTS = { mode: "direct", baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
+// 插件直接调用模型接口（填 API Key 就能用）。
+const DEFAULTS = { baseUrl: "https://api.deepseek.com", model: "deepseek-flash", apiKey: "" };
 const MAX_RUNNING = 2;
 const agent = () => self.CardAgent || self.SimpleAgent;
 
@@ -340,7 +339,6 @@ const running = new Map();   // id → AbortController
 
 async function submit(key, id, force = false) {
   const s = await llmSettings();
-  if (s.mode === "local") return submitLocal(key, id);
   const a = await getAnn(key, id);
   if (!a) return { error: "not-found" };
   if (!s.apiKey) {
@@ -408,7 +406,7 @@ resume();
 // 没填 Key 或请求失败：返回 null，调用方就用课程名当学科。
 async function classifySubjects(courses, existing) {
   const s = await llmSettings();
-  if (!s.apiKey || s.mode === "local" || !Array.isArray(courses) || !courses.length) return null;
+  if (!s.apiKey || !Array.isArray(courses) || !courses.length) return null;
   const sys = `你帮大学生把B站视频课归到“学科”文件夹。同一门大学课程归到同一个学科，不管是哪个 UP 主讲的、叫什么标题（比如“湖科大教书匠 计算机网络微课堂”和“王道 计网”都归到“计算机网络”）。
 学科名用通用的课程名（如 计算机网络、计算机组成原理、操作系统、数据结构、编译原理、高等数学、线性代数），不带 UP 主、学校、年份、“考研”“期末”等字样。
 已有学科能用就用，名字要一字不差。实在看不出是哪门课，就用课程标题本身。
@@ -433,10 +431,6 @@ async function classifySubjects(courses, existing) {
 
 async function testLLM() {
   const s = await llmSettings();
-  if (s.mode === "local") {
-    try { return { ok: true, detail: JSON.stringify(await (await fetch(CARD_SERVER + "/health")).json()) }; }
-    catch (e) { return { ok: false, detail: "连不上本机后台 " + CARD_SERVER }; }
-  }
   const t0 = Date.now();
   try {
     const card = await agent().generate({
@@ -447,25 +441,6 @@ async function testLLM() {
     return { ok: true, detail: `用 ${Date.now() - t0}ms 生成了一张测试卡片：《${card.title}》` };
   } catch (e) {
     return { ok: false, detail: e.message || String(e) };
-  }
-}
-
-// ---------- 高级：本机 card-agent 后台 ----------
-async function submitLocal(key, id) {
-  const a = await withFrame(await getAnn(key, id));
-  if (!a) return { error: "not-found" };
-  try {
-    const r = await fetch(CARD_SERVER + "/annotations", {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(a),
-    });
-    const res = await r.json();
-    await updateAnn(key, id, { status: res.status, error: res.error || null, ...(res.card ? { card: res.card, card_at: Date.now() } : {}) });
-    if (res.card) logUsage("card_done", { k: key, id, local: true });
-    return res;
-  } catch (e) {
-    await updateAnn(key, id, { status: "offline", error: "连不上本机卡片后台（127.0.0.1:8766）" });
-    logUsage("card_fail", { k: key, id, status: "offline" });
-    return { error: "offline" };
   }
 }
 
