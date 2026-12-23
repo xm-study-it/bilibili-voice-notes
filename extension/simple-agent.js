@@ -61,16 +61,19 @@ ${prev}
     const previous = await courseContext(ann);
     let res;
     try {
-      res = await fetch(`${(baseUrl || "https://api.deepseek.com").replace(/\/$/, "")}/chat/completions`, {
+      const base = (baseUrl || "https://api.deepseek.com").replace(/\/+$/, "");
+      const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+      const payload = {
+        model: model || "deepseek-flash",
+        messages: [{ role: "user", content: buildPrompt(ann, previous) }],
+        response_format: { type: "json_object" },
+        temperature: 0.3,
+      };
+      if (/deepseek\.com/i.test(base)) payload.thinking = { type: "disabled" };
+      res = await fetch(url, {
         method: "POST", signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model: model || "deepseek-flash",
-          messages: [{ role: "user", content: buildPrompt(ann, previous) }],
-          response_format: { type: "json_object" },
-          thinking: { type: "disabled" },
-          temperature: 0.3,
-        }),
+        body: JSON.stringify(payload),
       });
     } catch (e) {
       throw new Error("连不上模型接口：" + (e.message || e));

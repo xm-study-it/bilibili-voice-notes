@@ -84,12 +84,16 @@
     const url = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
     const timeout = AbortSignal.timeout(30000);
     const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const payload = {
+      model: settings.model || "deepseek-flash", temperature: 0, max_tokens: 300,
+      tools: [TOOL],
+      tool_choice: { type: "function", function: { name: "classify_course" } },
+      messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(input) }],
+    };
+    if (/deepseek\.com/i.test(base)) payload.thinking = { type: "disabled" };
     const r = await (settings.fetch || root.fetch.bind(root))(url, { method: "POST", signal: requestSignal,
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + settings.apiKey },
-      body: JSON.stringify({ model: settings.model || "deepseek-flash", temperature: 0, max_tokens: 300,
-        thinking: { type: "disabled" }, tools: [TOOL],
-        tool_choice: { type: "function", function: { name: "classify_course" } },
-        messages: [{ role: "system", content: sys }, { role: "user", content: JSON.stringify(input) }] }) });
+      body: JSON.stringify(payload) });
     if (!r.ok) throw new Error("归类接口返回 " + r.status);
     return parseDecision(await r.json(), list, ann.course || { id: v.bvid || v.key, title: v.title });
   }

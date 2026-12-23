@@ -414,10 +414,16 @@ async function classifySubjects(courses, existing) {
   const user = `已有学科：${(existing || []).join("、") || "（还没有）"}\n\n要归类的课程：\n` + courses.map(c =>
     `- id: ${c.id}\n  标题: ${c.title}\n  UP 主: ${c.uploader || "未知"}\n  B站分区: ${c.tname || "未知"}\n  视频: ${(c.videos || []).slice(0, 5).join("；")}\n  卡片标题: ${(c.cards || []).slice(0, 8).join("、") || "（无）"}`).join("\n");
   try {
-    const r = await fetch(`${s.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+    const base = s.baseUrl.replace(/\/+$/, "");
+    const url = /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`;
+    const body = {
+      model: s.model, temperature: 0, response_format: { type: "json_object" },
+      messages: [{ role: "system", content: sys }, { role: "user", content: user }],
+    };
+    if (/deepseek\.com/i.test(base)) body.thinking = { type: "disabled" };
+    const r = await fetch(url, {
       method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.apiKey}` },
-      body: JSON.stringify({ model: s.model, temperature: 0, response_format: { type: "json_object" }, thinking: { type: "disabled" },
-        messages: [{ role: "system", content: sys }, { role: "user", content: user }] }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(30000),
     });
     if (!r.ok) return null;

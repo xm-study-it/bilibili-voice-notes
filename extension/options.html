@@ -60,11 +60,15 @@
   <div class="hint">只记标注可以跳过。配置后，新标注会自动生成卡片，已有标注可逐条生成。生成时会向模型发送标注文字、相关字幕和截图，可能产生费用。</div>
 
   <label for="apiKey">API Key</label>
-  <div class="hint">使用 DeepSeek 可在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">控制台</a> 创建密钥。</div>
-  <input id="apiKey" type="password" placeholder="sk-…（DeepSeek 在 platform.deepseek.com 的 API keys 页面创建）" autocomplete="off">
+  <div class="hint">DeepSeek 可在 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">DeepSeek 控制台</a> 创建；Google Gemini 可在 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a> 创建（展开下方高级设置点一键填入）。</div>
+  <input id="apiKey" type="password" placeholder="sk-… 或 AIza…" autocomplete="off">
 
   <details class="adv">
-    <summary>换模型 / 高级设置</summary>
+    <summary>换模型 / 高级设置（支持 Google Gemini 等 OpenAI 兼容接口）</summary>
+    <div class="row" style="margin-top:8px">
+      <button id="preset-deepseek" type="button" class="sec">填入 DeepSeek</button>
+      <button id="preset-gemini" type="button" class="sec">填入 Google Gemini</button>
+    </div>
     <label>接口地址（OpenAI 兼容）</label>
     <input id="baseUrl" placeholder="https://api.deepseek.com">
     <label>模型</label>

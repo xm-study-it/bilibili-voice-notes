@@ -7,6 +7,15 @@ chrome.storage.local.get("llm").then(r => {
   for (const k of ["apiKey", "baseUrl", "model"]) $(k).value = s[k];
 });
 
+const PRESETS = {
+  deepseek: { baseUrl: "https://api.deepseek.com", model: "deepseek-flash" },
+  gemini: { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+};
+for (const [name, p] of Object.entries(PRESETS)) {
+  const btn = $("preset-" + name);
+  if (btn) btn.onclick = () => { $("baseUrl").value = p.baseUrl; $("model").value = p.model; msg(`已填入 ${name === "gemini" ? "Google Gemini" : "DeepSeek"} 配置，填好 API Key 后点保存即可。`); };
+}
+
 async function save() {
   const s = {
     apiKey: $("apiKey").value.trim(),

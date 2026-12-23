@@ -549,10 +549,15 @@
     };
   }
 
-  // ---------------- DeepSeek ----------------
+  // ---------------- 模型接口（OpenAI 兼容：DeepSeek / Google Gemini 等） ----------------
+  const isDeepSeekBase = base => !base || /deepseek\.com/i.test(base);
+  const providerName = base => isDeepSeekBase(base) ? "DeepSeek" : (/generativelanguage\.googleapis\.com/i.test(base) ? "Google Gemini" : "模型接口");
   async function chat(ctx, body, signal) {
     const base = (ctx.baseUrl || DEFAULT_BASE).replace(/\/+$/, "");
     const url = /\/chat\/completions$/.test(base) ? base : base + "/chat/completions";
+    const provider = providerName(base);
+    const payload = { ...body };
+    if (!isDeepSeekBase(base)) delete payload.thinking;
     const doFetch = ctx.fetch || root.fetch.bind(root);
     for (let attempt = 0; ; attempt++) {
       const ac = new AbortController();
@@ -564,12 +569,12 @@
         r = await doFetch(url, {
           method: "POST", signal: ac.signal,
           headers: { "Content-Type": "application/json", Authorization: "Bearer " + ctx.apiKey },
-          body: JSON.stringify(body),
+          body: JSON.stringify(payload),
         });
       } catch (e) {
         if (signal && signal.aborted) throw new Error("已取消");
         if (attempt < 1) continue;
-        throw new Error(ac.signal.aborted ? "DeepSeek 超过 2 分钟没回应，稍后点重试" : "连不上 DeepSeek（" + (e.message || e) + "），检查网络或 Base URL");
+        throw new Error(ac.signal.aborted ? `${provider} 超过 2 分钟没回应，稍后点重试` : `连不上 ${provider}（${e.message || e}），检查网络或 Base URL`);
       } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener("abort", onAbort);
@@ -577,11 +582,14 @@
       if (r.ok) return r.json();
       const text = (await r.text().catch(() => "")).slice(0, 300);
       if ((r.status === 429 || r.status >= 500) && attempt < 2) { await new Promise(s => setTimeout(s, 3000 * (attempt + 1))); continue; }
-      if (r.status === 401) throw new Error("DeepSeek API Key 不对：在插件设置里检查 Key");
-      if (r.status === 402) throw new Error("DeepSeek 账户余额不足");
-      if (r.status === 429) throw new Error("DeepSeek 限流了，过一会儿点重试");
-      if (r.status === 400 && /model/i.test(text)) throw new Error(`模型名“${body.model}”不可用，在设置里改成 ${DEFAULT_MODEL}（${text}）`);
-      throw new Error(`DeepSeek ${r.status}：${text}`);
+      if (r.status === 401 || r.status === 403) throw new Error(`${provider} API Key 不对或无权限：在插件设置里检查 Key`);
+      if (r.status === 402) throw new Error(`${provider} 账户余额不足`);
+      if (r.status === 429) throw new Error(`${provider} 限流了，过一会儿点重试`);
+      if (r.status === 400 && /model/i.test(text)) {
+        const hint = isDeepSeekBase(base) ? `在设置里改成 ${DEFAULT_MODEL}` : "请检查设置里的模型名";
+        throw new Error(`模型名“${payload.model}”不可用，${hint}（${text}）`);
+      }
+      throw new Error(`${provider} ${r.status}：${text}`);
     }
   }
 
@@ -730,9 +738,9 @@ ${known}`;
         try {
           res = await chat(ctx, body, ctx.signal);
         } catch (e) {
-          // 模型或接口不收图片（比如换成了别家的 OpenAI 兼容接口）：去掉截图重来这一轮
+          // 模型或接口不收图片（比如换成了不支持视觉的 OpenAI 兼容接口）：去掉截图重来这一轮
           const hasFrames = frameMsgIdx != null;
-          if ((!meta.image && !hasFrames) || !/^DeepSeek 400|image|图片/i.test(e.message)) throw e;
+          if ((!meta.image && !hasFrames) || !/400|image|图片/i.test(e.message)) throw e;
           if (meta.image) messages[1] = { role: "user", content: userText };
           if (hasFrames) { messages[frameMsgIdx] = { role: "user", content: "（画面图片发送失败，接口不收图片；请根据字幕完成。）" }; frameMsgIdx = null; env.frameBudget = 0; }
           meta.image = false;
