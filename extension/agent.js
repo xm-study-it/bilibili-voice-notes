@@ -112,7 +112,7 @@
   SPECS.v3 = {
     ...SPECS.v2,
     limits: { ...SPECS.v2.limits, title: { chars: 16 }, why: { chars: 40, sentences: 1 }, answer: { chars: 60, sentences: 2 }, place: { chars: 60, sentences: 2 } },
-    front_chars: 170, front_strict: true,
+    front_chars: 160, front_strict: true,
   };
   const DEFAULT_VERSION = "v3";
   const specOf = v => SPECS[v] || SPECS[DEFAULT_VERSION];
@@ -595,7 +595,7 @@
 
   // ---------------- 提示词（定义已抽离到 prompts.js） ----------------
   const _promptsApi = root.CardPrompts || (typeof require === "function" ? require("./prompts.js") : null);
-  const { SYSTEMS, SYSTEM, VERIFY_SYSTEM } = _promptsApi.buildPrompts(MAX_ROUNDS);
+  const { SYSTEMS, SYSTEM, VERIFY_SYSTEM, PREVIOUS_VERIFY } = _promptsApi.buildPrompts(MAX_ROUNDS);
 
   function buildUser(ann, transcript, kn, frames) {
     const v = ann.video || {}, t = ann.teacher || {}, c = ann.course || {};
@@ -668,7 +668,7 @@ ${known}`;
     const t = Date.now();
     try {
       const res = await chat(ctx, { model, temperature: 0, max_tokens: 3000, thinking: { type: ctx.verifyThinking === false ? "disabled" : "enabled" }, response_format: { type: "json_object" },
-        messages: [{ role: "system", content: VERIFY_SYSTEM }, { role: "user", content: user }] }, ctx.signal);
+        messages: [{ role: "system", content: env.version === "previous" ? PREVIOUS_VERIFY : VERIFY_SYSTEM }, { role: "user", content: user }] }, ctx.signal);
       const u = res.usage || {};
       meta.tokens.prompt += u.prompt_tokens || 0;
       meta.tokens.completion += u.completion_tokens || 0;
@@ -803,7 +803,7 @@ ${known}`;
           messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
         }
         if (submitted) {
-          if (env.version === "v3" && ctx.verify !== false) submitted = await verifyCard(ctx, model, env, submitted, meta);
+          if (["v3", "previous"].includes(env.version) && ctx.verify !== false) submitted = await verifyCard(ctx, model, env, submitted, meta);
           return finish(submitted, env, meta, t0);
         }
         if (pendingImages.length) { // 图片放在工具结果后面的一条 user 消息里（tool 消息只放文字，兼容性最好）

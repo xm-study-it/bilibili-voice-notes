@@ -1,4 +1,4 @@
-// 提示词试跑：用你自己的 Key，拿几条固定样例分别跑上一版（v1）和现在（v3）的提示词，并排看卡片和花费。
+// 提示词试跑：用你自己的 Key，拿几条固定样例分别跑整理前（v3）和现在（v3）的提示词，并排看卡片和花费。
 // 样例和知识表都放在内存里，不写进你的标注和知识表。设置页“提示词试跑”一节调用。
 (function (root) {
   "use strict";
@@ -65,14 +65,14 @@
     return (miss * PRICE.miss + (t.cache_hit || 0) * PRICE.hit + (t.completion || 0) * PRICE.out) / 1e6;
   }
 
-  // onStep(text) 报进度；返回 [{name, v1: {card, error}, v3: {...}}]
+  // onStep(text) 报进度；返回 [{name, previous: {card, error}, v3: {...}}]
   async function run(settings, onStep) {
     const out = [];
-    const prompts = (await root.chrome.storage.local.get("prompts")).prompts || null;
+    const prompts = {}; // 固定题对比不读取个人提示词
     for (const s of SAMPLES) {
       const row = { name: s.name, said: s.ann.voice.transcript };
-      for (const v of ["v1", "v3"]) {
-        onStep && onStep(`${s.name} · ${v === "v1" ? "上一版" : "现在"}…`);
+      for (const v of ["previous", "v3"]) {
+        onStep && onStep(`${s.name} · ${v === "previous" ? "上一版" : "现在"}…`);
         const st = memStorage({ ["ann:" + s.ann.video.key]: [s.ann], ["kn:" + s.ann.course.id]: { course: s.ann.course, items: s.kn } });
         try {
           const card = await root.CardAgent.generateCard(s.ann, { ...settings, storage: st, promptVersion: v, prompts });
@@ -101,12 +101,11 @@
       `_${m.rounds} 轮，工具 ${(m.tools || []).map(t => t.name).join("、")}；token 输入 ${m.tokens.prompt}（缓存 ${m.tokens.cache_hit}）/ 输出 ${m.tokens.completion}${m.rewrites ? "；被退回改过 1 次" : ""}_`;
   }
   function report(rows) {
-    const total = { v1: 0, v3: 0 };
     const parts = rows.map(r => {
-      const side = v => r[v] ? (r[v].error ? `出错：${r[v].error}` : (total[v] += r[v].cost, cardMarkdown(r[v].card) + `，约 ${r[v].cost.toFixed(4)} 元`)) : "";
-      return `## ${r.name}\n\n口述：“${r.said}”\n\n### 上一版（v1）\n\n${side("v1")}\n\n### 现在（v3，一对一老师）\n\n${side("v3")}\n`;
+      const side = v => r[v].error ? "出错：" + r[v].error : cardMarkdown(r[v].card);
+      return `## ${r.name}\n\n口述：“${r.said}”\n\n### 整理前（v3）\n\n${side("previous")}\n\n### 当前（v3）\n\n${side("v3")}\n`;
     });
-    return `# 提示词试跑：新旧对比\n\n${new Date().toLocaleString()}，${rows.length} 条样例。按 DeepSeek Flash 白天价估算：上一版共约 ${total.v1.toFixed(3)} 元，现在共约 ${total.v3.toFixed(3)} 元（夜间减半）。\n\n` + parts.join("\n");
+    return `# 提示词试跑：新旧对比\n\n${new Date().toLocaleString()}，${rows.length} 条样例。比较正确性、是否回应原话、能否用于下一题和篇幅。费用以服务商账单为准。\n\n` + parts.join("\n");
   }
 
   root.PromptTrial = { SAMPLES, run, report, costOf };
